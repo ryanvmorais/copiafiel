@@ -8,6 +8,7 @@ Os testes chamam ``main`` com a lista de argumentos e leem a saída pelo ``capsy
 from __future__ import annotations
 
 import pytest
+from falsos import ExecutorFalso, Programa
 
 from copiafiel import __version__
 from copiafiel.__main__ import main
@@ -83,6 +84,7 @@ def test_backup_sem_as_variaveis_nomeia_cada_uma_e_falha(
     assert capturado.err == (
         "[configuração] faltam as variáveis de ambiente DATABASE_URL, AGE_RECIPIENTS, "
         "S3_ENDPOINT, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY\n"
+        "[resumo] o backup falhou na etapa configuração; nada foi enviado ao bucket\n"
     )
     assert capturado.out == ""
 
@@ -97,16 +99,20 @@ def test_backup_com_a_url_malformada_falha_sem_mostrar_a_senha(
     assert main(["backup"]) == 1
     assert capsys.readouterr().err == (
         "[configuração] DATABASE_URL malformada: a porta não é um número\n"
+        "[resumo] o backup falhou na etapa configuração; nada foi enviado ao bucket\n"
     )
 
 
 def test_backup_com_a_configuracao_completa_passa_da_configuracao(
-    ambiente: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ambiente: pytest.MonkeyPatch, executor_falso: ExecutorFalso
 ) -> None:
-    # Controle dos dois testes acima: com tudo definido, a configuração não reclama. Sem o backup
-    # feito, o comando sai com falha, nunca com 0.
+    # Controle dos dois testes acima: com tudo definido, a configuração não reclama e o backup
+    # começa pela validação da chave. O ``age`` recusa, para o teste parar ali.
     for nome, valor in VARIAVEIS.items():
         ambiente.setenv(nome, valor)
+    executor_falso.programar("age", Programa(codigo=1))
 
     assert main(["backup"]) == 1
-    assert capsys.readouterr().err == "[backup] o backup ainda não está implementado\n"
+    assert [p.argumentos for p in executor_falso.abertos] == [
+        ("age", "--encrypt", "--recipient", "age1primeira")
+    ]
