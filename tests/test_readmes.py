@@ -4,7 +4,9 @@ Testes que mantêm o README em inglês com a mesma forma do README em português
 O ``README.en.md`` é tradução, e tradução deriva: uma seção acrescentada ao ``README.md`` que
 ninguém levou ao inglês deixa quem lê essa versão com um retrato antigo do projeto.
 Os testes comparam estrutura, nunca texto: a sequência dos títulos, o
-link de troca de idioma e os arquivos do repositório para onde os links relativos apontam.
+link de troca de idioma e os arquivos do repositório para onde os links relativos apontam. A
+exceção é o bloco de recuperação, que é código e não tradução: o teste de ponta a ponta roda o do
+``README.md``, e o do ``README.en.md`` precisa ser idêntico.
 Isolamento: só os dois READMEs e a existência dos arquivos que eles linkam são lidos. Sem um dos
 dois, os testes falham com o nome do que falta.
 """
@@ -15,6 +17,7 @@ import re
 from pathlib import Path
 
 import pytest
+from recuperacao import bloco_de_recuperacao
 
 # ---------------------------------------------------------------------------
 # Constantes
@@ -107,6 +110,15 @@ def test_cada_readme_linka_o_outro_nas_primeiras_linhas() -> None:
 
     assert "(README.en.md)" in portugues
     assert "(README.md)" in ingles
+
+
+def test_o_bloco_de_recuperacao_e_o_mesmo_nos_dois_idiomas() -> None:
+    portugues = bloco_de_recuperacao(_PORTUGUES.name)
+
+    # Controle positivo: o bloco achado é o da recuperação, com as três ferramentas do roteiro.
+    assert all(f"\n{x} " in f"\n{portugues}" for x in ("rclone", "age"))
+    assert "pg_restore " in portugues
+    assert bloco_de_recuperacao(_INGLES.name) == portugues
 
 
 @pytest.mark.parametrize("caminho", [_PORTUGUES, _INGLES], ids=["portugues", "ingles"])

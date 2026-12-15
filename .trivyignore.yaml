@@ -1,0 +1,33 @@
+# Exceções do Trivy, lidas pelo passo de varredura do job de ponta a ponta (.github/workflows/ci.yml).
+# Cada uma vale só para os caminhos listados, traz o motivo e vence em `expired_at`: vencida, a
+# falha volta a reprovar, e a exceção é revista (sai, se a ferramenta já tem versão corrigida).
+
+vulnerabilities:
+  # O age v1.4.0, a release mais nova, foi compilado com o Go 1.27.0. O Trivy marca a biblioteca
+  # padrão inteira pela versão do Go; o `govulncheck -mode=binary` nos dois binários (2026-12-15)
+  # não acha nenhum símbolo vulnerável alcançável: o age cifra arquivos e não abre rede, TLS nem
+  # certificado X.509.
+  - id: CVE-2026-111943
+    paths:
+      - "usr/local/bin/age"
+      - "usr/local/bin/age-keygen"
+    statement: "age v1.4.0 (Go 1.27.0): crypto/x509 não alcançável no binário (govulncheck)"
+    expired_at: 2027-03-15
+  - id: CVE-2026-78667
+    paths:
+      - "usr/local/bin/age"
+      - "usr/local/bin/age-keygen"
+    statement: "age v1.4.0 (Go 1.27.0): net/http não alcançável no binário (govulncheck)"
+    expired_at: 2027-03-15
+  - id: CVE-2026-78669
+    paths:
+      - "usr/local/bin/age"
+      - "usr/local/bin/age-keygen"
+    statement: "age v1.4.0 (Go 1.27.0): net/http2 não alcançável no binário (govulncheck)"
+    expired_at: 2027-03-15
+  - id: CVE-2026-97031
+    paths:
+      - "usr/local/bin/age"
+      - "usr/local/bin/age-keygen"
+    statement: "age v1.4.0 (Go 1.27.0): crypto/tls não alcançável no binário (govulncheck)"
+    expired_at: 2027-03-15

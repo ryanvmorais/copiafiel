@@ -65,14 +65,14 @@ Bloqueada por: Etapa 2.
 
 Entrega de ponta a ponta: no CI, cada uma das quatro imagens faz o backup de um Postgres real para o versitygw, e o roteiro de recuperação do README devolve o banco com as mesmas contagens.
 
-- [ ] `docker/instalar.sh`: `python3` do Debian sem recomendações, `age` e `rclone` das releases oficiais com o SHA-256 conferido contra o valor do script; falha em divergência. — RF-12, RNF-02, RNF-04, ADR-2
-- [ ] `docker/pg16/Dockerfile` a `docker/pg19/Dockerfile` e `.dockerignore`: `FROM postgres:NN-trixie@sha256:...`, o script, o pacote em `/app`, `USER postgres`, `ENTRYPOINT` e `CMD ["backup"]`. — RF-12, ADR-3, ADR-14
-- [ ] `tests/test_docker.py`: os quatro iguais fora do `FROM`, e cada `FROM` com a major da própria pasta e um digest. — RF-12, ADR-3
-- [ ] `README.md` e `README.en.md`: a seção "Recuperar um backup", com o bloco executável (`rclone copyto`, `age -d` ligado ao `pg_restore` por pipe); `tests/test_readmes.py`: o bloco idêntico nos dois idiomas. — RF-11, ADR-15
-- [ ] `tests/ponta_a_ponta/`: a origem com dados conhecidos, o versitygw, as chaves pelo `age-keygen` da imagem, o bucket pelo `rclone` da imagem, o backup com código 0, o objeto com o nome do padrão e o cabeçalho `age-encryption.org/v1`, o bloco do README contra um Postgres novo e as contagens iguais; a major diferente com código 1 e o bucket vazio; contêineres com rótulo, removidos pelo nome. — RF-03, RF-07, RF-11, RF-12, RF-13, ADR-12, ADR-15
-- [ ] `.github/workflows/ci.yml`: job `Ponta a ponta (pgNN)`, matriz 16 a 19, e o Trivy sobre a imagem construída, reprovando em severidade alta ou crítica com correção; Action por SHA e permissões mínimas. — RF-12, RF-13, RNF-04
-- [ ] `.github/dependabot.yml`: blocos `docker` de `docker/pg16` a `docker/pg19`, com o `cooldown` de 7 dias. — RNF-04
-- [ ] Portão de qualidade, zizmor (`GH_TOKEN=$(gh auth token) uvx --exclude-newer "7 days" zizmor .github/workflows`) e o job de ponta a ponta verde nas quatro majors. — 
+- [x] `docker/instalar.sh`: `python3` do Debian sem recomendações, `age` e `rclone` das releases oficiais com o SHA-256 conferido contra o valor do script; falha em divergência. — RF-12, RNF-02, RNF-04, ADR-2
+- [x] `docker/pg16/Dockerfile` a `docker/pg19/Dockerfile` e `.dockerignore`: `FROM postgres:NN-trixie@sha256:...`, o script, o pacote em `/app`, `USER postgres`, `ENTRYPOINT` e `CMD ["backup"]`. — RF-12, ADR-3, ADR-14
+- [x] `tests/test_docker.py`: os quatro iguais fora do `FROM`, e cada `FROM` com a major da própria pasta e um digest. — RF-12, ADR-3
+- [x] `README.md` e `README.en.md`: a seção "Recuperar um backup", com o bloco executável (`rclone copyto`, `age -d` ligado ao `pg_restore` por pipe); `tests/test_readmes.py`: o bloco idêntico nos dois idiomas. — RF-11, ADR-15
+- [x] `tests/ponta_a_ponta/`: a origem com dados conhecidos, o versitygw, as chaves pelo `age-keygen` da imagem, o bucket pelo `rclone` da imagem, o backup com código 0, o objeto com o nome do padrão e o cabeçalho `age-encryption.org/v1`, o bloco do README contra um Postgres novo e as contagens iguais; a major diferente com código 1 e o bucket vazio; contêineres com rótulo, removidos pelo nome. — RF-03, RF-07, RF-11, RF-12, RF-13, ADR-12, ADR-15
+- [x] `.github/workflows/ci.yml`: job `Ponta a ponta (pgNN)`, matriz 16 a 19, e o Trivy sobre a imagem construída, reprovando em severidade alta ou crítica com correção; Action por SHA e permissões mínimas. — RF-12, RF-13, RNF-04
+- [x] `.github/dependabot.yml`: blocos `docker` de `docker/pg16` a `docker/pg19`, com o `cooldown` de 7 dias. — RNF-04
+- [x] Portão de qualidade, zizmor (`GH_TOKEN=$(gh auth token) uvx --exclude-newer "7 days" zizmor .github/workflows`) e o job de ponta a ponta verde nas quatro majors. — 227 passed, 3 skipped (o 0700, só em POSIX, e os 2 do ponta a ponta, fora do job dele); ruff, ruff format e mypy verdes; zizmor sem achados; `Ponta a ponta (pg16)` a `(pg19)` verdes no CI, de 71 a 86 s cada, Trivy incluído
 
 ## Etapa 4 — Documentação do backup
 
