@@ -52,6 +52,8 @@ class Programa:
             com a entrada inteira; serve para gravar um arquivo ou olhar o disco naquela hora.
         recusa_entrada (bool): a escrita na entrada falha como num pipe que o processo fechou.
         ausente (bool): o executável não existe, e a abertura levanta ``FileNotFoundError``.
+        ao_ler (Callable[[], None] | None): roda uma vez, logo depois da primeira leitura da
+            saída padrão; serve para mandar um sinal no meio do dump.
     """
 
     saida: bytes = b""
@@ -60,6 +62,38 @@ class Programa:
     ao_terminar: Callable[[ProcessoFalso], None] | None = None
     recusa_entrada: bool = False
     ausente: bool = False
+    ao_ler: Callable[[], None] | None = None
+
+
+class _SaidaFalsa(io.BytesIO):
+    """A saída padrão de um processo falso, que pode rodar um efeito na primeira leitura."""
+
+    def __init__(self, dados: bytes, ao_ler: Callable[[], None] | None) -> None:
+        """
+        Guarda os bytes e o efeito.
+
+        Args:
+            dados (bytes): o que o processo escreve.
+            ao_ler (Callable[[], None] | None): o efeito da primeira leitura.
+        """
+        super().__init__(dados)
+        self._ao_ler = ao_ler
+
+    def read(self, tamanho: int | None = -1, /) -> bytes:
+        """
+        Lê como o ``BytesIO`` e, na primeira vez, roda o efeito.
+
+        Args:
+            tamanho (int | None): quantos bytes ler; ``-1`` ou ``None`` lê tudo.
+
+        Returns:
+            bytes: os bytes lidos.
+        """
+        dados = super().read(tamanho)
+        efeito, self._ao_ler = self._ao_ler, None
+        if efeito is not None:
+            efeito()
+        return dados
 
 
 class _EntradaGravada(io.BytesIO):
@@ -136,7 +170,9 @@ class ProcessoFalso:
         self._programa = programa
         self._entrada = _EntradaGravada(recusa=programa.recusa_entrada) if entrada else None
         self.entrada: IO[bytes] | None = self._entrada
-        self.saida: IO[bytes] | None = io.BytesIO(programa.saida) if saida else None
+        self.saida: IO[bytes] | None = (
+            _SaidaFalsa(programa.saida, programa.ao_ler) if saida else None
+        )
         self._codigo: int | None = None
         self.encerrado = False
 

@@ -65,6 +65,11 @@ _SUFIXO_R2 = "r2.cloudflarestorage.com"
 # O usuário dono do Postgres temporário da prova de restauração.
 USUARIO_TEMPORARIO = "copiafiel"
 
+# O banco do Postgres temporário onde o dump é restaurado. O nome é fixo: o ``pg_restore`` sem
+# ``--create`` restaura em qualquer banco, e um nome fixo não colide com o ``postgres`` que o
+# ``initdb`` cria nem precisa ser escapado.
+BANCO_DA_PROVA = "prova"
+
 # As chaves do age vêm separadas por espaço, vírgula ou quebra de linha.
 _SEPARADOR_DE_CHAVES = re.compile(r"[\s,]+")
 
@@ -190,7 +195,7 @@ class Configuracao:
         ambiente = dict(self.ambiente_base)
         ambiente["PGHOST"] = diretorio_do_socket
         ambiente["PGUSER"] = USUARIO_TEMPORARIO
-        ambiente["PGDATABASE"] = self.conexao.banco
+        ambiente["PGDATABASE"] = BANCO_DA_PROVA
         return ambiente
 
     def ambiente_age(self) -> dict[str, str]:

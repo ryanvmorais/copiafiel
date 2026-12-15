@@ -21,7 +21,7 @@ from copiafiel.registro import Registro
 # Constantes
 # ---------------------------------------------------------------------------
 
-# Dump, cifra e envio deram certo.
+# Dump, prova, cifra e envio deram certo.
 _SUCESSO = 0
 
 # Falha sem arquivo enviado: configuração, major, dump, cifra, envio ou interrupção.
@@ -29,6 +29,9 @@ _FALHA = 1
 
 # O código que o argparse usa no argumento errado.
 _USO_ERRADO = 2
+
+# O arquivo cifrado foi enviado, mas a prova de restauração falhou (ADR-10).
+_PROVA_FALHOU = 3
 
 
 # ---------------------------------------------------------------------------
@@ -85,9 +88,14 @@ def codigo_de_saida(resultado: backup.Resultado) -> int:
         resultado (backup.Resultado): o desfecho.
 
     Returns:
-        int: 0 só quando nenhuma etapa falhou, o envio inclusive; 1 nos demais casos.
+        int: 0 só quando nenhuma etapa falhou, a prova e o envio inclusive; 3 quando o arquivo
+        foi enviado, mas a prova falhou; 1 nos demais casos.
     """
-    return _SUCESSO if resultado.etapa_da_falha is None else _FALHA
+    if resultado.etapa_da_falha is None:
+        return _SUCESSO
+    if resultado.enviado:
+        return _PROVA_FALHOU
+    return _FALHA
 
 
 def main(argv: Sequence[str] | None = None) -> int:

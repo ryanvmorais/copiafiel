@@ -91,3 +91,16 @@ class Registro:
         for linha in linhas:
             destino.write(f"[{etapa}] {linha}\n")
         destino.flush()
+
+
+def numero(valor: int) -> str:
+    """
+    Escreve um inteiro com o ponto separando os milhares, como o log mostra os totais.
+
+    Args:
+        valor (int): o número.
+
+    Returns:
+        str: como ``1.284.211.712``.
+    """
+    return f"{valor:,}".replace(",", ".")
