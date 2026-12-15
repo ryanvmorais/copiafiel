@@ -4,12 +4,18 @@ O Cópia Fiel é desenvolvido por specs: toda funcionalidade que não é trivial
 
 ## Índice
 
-Nenhuma spec foi aberta. Cada linha do índice traz o número com o link, o que a spec entrega, o marco `v0.x` dela e o status. Até a `1.0.0`, cada spec entrega um marco `v0.x`, que é rótulo do histórico, sem tag nem imagem publicada.
+Cada linha do índice traz o número com o link, o que a spec entrega, o marco `v0.x` dela e o status. Até a `1.0.0`, cada spec entrega um marco `v0.x`, que é rótulo do histórico, sem tag nem imagem publicada.
+
+| Spec                                | Entrega                                                                                  | Marco  | Status    |
+| ----------------------------------- | ---------------------------------------------------------------------------------------- | ------ | --------- |
+| [001](001-fundacao/requirements.md) | Fundação: portão local, CI, trilha de segurança, guardas do Claude Code e documentação   | `v0.1` | concluído |
+| [002](002-backup/requirements.md)   | Backup cifrado com a restauração provada a cada execução                                 | `v0.2` | aprovado  |
 
 ## Convenções
 
 - **Pasta:** `specs/NNN-nome-curto/`, com `NNN` sequencial de três dígitos e o nome em kebab-case, estável depois de criado.
 - **Arquivos:** `requirements.md` (o quê e por quê), `design.md` (como) e `tasks.md` (a quebra executável).
+- **Primeira spec:** a `001-fundacao` é a fundação do repositório (portão de qualidade, CI, trilha de segurança, comunidade e documentação); as funcionalidades começam na 002. A 001 é também a referência de formato para as próximas specs.
 - **Frontmatter** igual nos três arquivos:
 
   ```yaml
