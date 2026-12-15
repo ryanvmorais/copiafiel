@@ -3,23 +3,29 @@ Testes dos passos da publicação das imagens (``scripts/publicacao.py``).
 
 A promessa desta parte: os rótulos ``org.opencontainers.image.*`` saem do ``pyproject.toml`` com a
 revisão e a major pedidas, e o digest lido de um arquivo OCI é o do único manifesto de imagem
-``linux/amd64``; um índice com mais de um manifesto é recusado, nunca resolvido escolhendo um.
+``linux/amd64``; um índice com mais de um manifesto é recusado, nunca resolvido escolhendo um. O
+``enviar`` lê as tags ``X.Y.Z-pgNN`` de todas as majors antes de enviar qualquer uma, nunca muda
+uma tag já publicada e confere cada envio; o ``mover`` só move as ``pgNN`` com as quatro tags da
+versão no registro.
 Isolamento: os arquivos OCI são montados com o ``tarfile`` em ``tmp_path``, e o ``pyproject.toml``
-dos casos de erro também; nada roda processo nem fala com a rede.
+dos casos de erro também; o ``skopeo`` e o registro são um falso que guarda as tags e registra as
+chamadas. Só a execução padrão roda um processo, o próprio Python; nada fala com a rede.
 """
 
 from __future__ import annotations
 
 import io
 import json
+import sys
 import tarfile
 import tomllib
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from publicacao import RAIZ, main
+from publicacao import RAIZ, Resultado, executar_processo, main
 
 # ---------------------------------------------------------------------------
 # Constantes
@@ -294,6 +300,402 @@ def test_arquivo_sem_o_index_json_ou_que_nao_e_tar_e_recusado(
     assert "não deu para ler o arquivo OCI" in capsys.readouterr().err
     assert main(["digest", "--arquivo", str(tmp_path / "ausente.tar")]) == 1
     assert "não deu para ler o arquivo OCI" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------------------
+# enviar e mover
+# ---------------------------------------------------------------------------
+
+# O registro dos testes, a versão do pyproject.toml deles e as majors das pastas docker/pgNN.
+_REGISTRO = "localhost:5000/copiafiel"
+_VERSAO = "2.3.4"
+_MAJORS = ("16", "17", "18", "19")
+
+
+def _digest(major: str) -> str:
+    """
+    Dá o digest do arquivo OCI de uma major nos testes: um diferente por major.
+
+    Args:
+        major (str): A major.
+
+    Returns:
+        str: O digest.
+    """
+    return "sha256:" + major[-1] * 64
+
+
+class _SkopeoFalso:
+    """
+    Faz o papel do ``skopeo`` e do registro: guarda as tags e registra cada chamada.
+
+    Attributes:
+        tags (dict[str, str]): O digest de cada ``<registro>:<tag>`` no registro.
+        arquivos (dict[str, str]): O digest de cada arquivo OCI, pelo caminho.
+        chamadas (list[list[str]]): Os argumentos de cada chamada, em ordem.
+        corromper (bool): Se o ``copy`` grava um digest diferente do da origem.
+        falhas (dict[str, Resultado]): A resposta de um subcomando (``inspect``, ``copy``) que
+            falha, no lugar da normal.
+    """
+
+    def __init__(self, arquivos: dict[str, str], tags: dict[str, str] | None = None) -> None:
+        self.tags = dict(tags or {})
+        self.arquivos = arquivos
+        self.chamadas: list[list[str]] = []
+        self.corromper = False
+        self.falhas: dict[str, Resultado] = {}
+
+    def __call__(self, argumentos: Sequence[str]) -> Resultado:
+        self.chamadas.append(list(argumentos))
+        assert argumentos[0] == "skopeo"
+        subcomando = argumentos[1]
+        if subcomando in self.falhas:
+            return self.falhas[subcomando]
+        if subcomando == "inspect":
+            digest = self.tags.get(argumentos[-1].removeprefix("docker://"))
+            if digest is None:
+                return Resultado(2, "", "Error: reading manifest: manifest unknown\n")
+            return Resultado(0, f"{digest}\n", "")
+        assert subcomando == "copy"
+        assert "--preserve-digests" in argumentos
+        origem, destino = argumentos[-2], argumentos[-1].removeprefix("docker://")
+        if origem.startswith("oci-archive:"):
+            digest = self.arquivos[origem.removeprefix("oci-archive:")]
+        else:
+            digest = origem.rsplit("@", 1)[1]
+        self.tags[destino] = _OUTRO_DIGEST if self.corromper else digest
+        return Resultado(0, "", "")
+
+    def resumo(self) -> list[tuple[str, str]]:
+        """
+        Resume as chamadas como ``(subcomando, destino)``.
+
+        Returns:
+            list[tuple[str, str]]: O subcomando e o último argumento, sem o ``docker://``.
+        """
+        return [(c[1], c[-1].removeprefix("docker://")) for c in self.chamadas]
+
+
+def _raiz(tmp_path: Path, versao: str = _VERSAO, majors: Sequence[str] = _MAJORS) -> Path:
+    """
+    Monta uma raiz de repositório: o ``pyproject.toml`` com a versão e as pastas ``docker/pgNN``.
+
+    Args:
+        tmp_path (Path): A pasta temporária do teste.
+        versao (str): A versão do projeto.
+        majors (Sequence[str]): As majors com ``Dockerfile``.
+
+    Returns:
+        Path: A raiz.
+    """
+    raiz = tmp_path / "repo"
+    raiz.mkdir()
+    for major in majors:
+        (raiz / "docker" / f"pg{major}").mkdir(parents=True)
+        (raiz / "docker" / f"pg{major}" / "Dockerfile").write_text("FROM x\n", encoding="utf-8")
+    (raiz / "pyproject.toml").write_text(f'[project]\nversion = "{versao}"\n', encoding="utf-8")
+    return raiz
+
+
+def _artefatos(tmp_path: Path, majors: Sequence[str] = _MAJORS) -> tuple[Path, dict[str, str]]:
+    """
+    Grava o arquivo OCI de cada major numa pasta de artefatos, cada um com o próprio digest.
+
+    Args:
+        tmp_path (Path): A pasta temporária do teste.
+        majors (Sequence[str]): As majors.
+
+    Returns:
+        tuple[Path, dict[str, str]]: A pasta e o digest de cada arquivo, pelo caminho.
+    """
+    pasta = tmp_path / "artefatos"
+    pasta.mkdir()
+    digests = {}
+    for major in majors:
+        montado = _arquivo_oci(tmp_path, _manifesto(_digest(major)))
+        arquivo = montado.rename(pasta / f"copiafiel-pg{major}.tar")
+        digests[str(arquivo)] = _digest(major)
+    return pasta, digests
+
+
+def _tag(tag: str) -> str:
+    """
+    Dá a referência completa de uma tag no registro dos testes.
+
+    Args:
+        tag (str): A tag, como ``2.3.4-pg17``.
+
+    Returns:
+        str: ``<registro>:<tag>``.
+    """
+    return f"{_REGISTRO}:{tag}"
+
+
+def _enviar(raiz: Path, pasta: Path, skopeo: _SkopeoFalso, *extras: str) -> int:
+    """
+    Roda o ``enviar`` contra o registro dos testes.
+
+    Args:
+        raiz (Path): A raiz do repositório.
+        pasta (Path): A pasta dos artefatos.
+        skopeo (_SkopeoFalso): O ``skopeo`` falso.
+        *extras (str): Argumentos a mais.
+
+    Returns:
+        int: O código de saída.
+    """
+    argumentos = ["enviar", "--registro", _REGISTRO, "--artefatos", str(pasta), *extras]
+    return main(argumentos, raiz=raiz, executar=skopeo)
+
+
+def test_as_tags_seguem_a_versao_do_pyproject_e_as_majors_do_repositorio(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    projeto = tomllib.loads((RAIZ / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    pasta, digests = _artefatos(tmp_path)
+    skopeo = _SkopeoFalso(digests)
+
+    assert _enviar(RAIZ, pasta, skopeo) == 0
+
+    enviadas = [destino for subcomando, destino in skopeo.resumo() if subcomando == "copy"]
+    assert enviadas == [_tag(f"{projeto['version']}-pg{major}") for major in _MAJORS]
+    assert "erro" not in capsys.readouterr().err
+
+
+def test_o_enviar_le_as_quatro_tags_e_envia_e_confere_cada_uma(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pasta, digests = _artefatos(tmp_path)
+    skopeo = _SkopeoFalso(digests)
+
+    assert _enviar(_raiz(tmp_path), pasta, skopeo) == 0
+
+    tags = [_tag(f"{_VERSAO}-pg{major}") for major in _MAJORS]
+    assert skopeo.resumo() == [("inspect", tag) for tag in tags] + [
+        passo for tag in tags for passo in (("copy", tag), ("inspect", tag))
+    ]
+    assert skopeo.tags == {_tag(f"{_VERSAO}-pg{m}"): _digest(m) for m in _MAJORS}
+    copias = [c for c in skopeo.chamadas if c[1] == "copy"]
+    assert [c[-2] for c in copias] == [
+        f"oci-archive:{pasta / f'copiafiel-pg{m}.tar'}" for m in _MAJORS
+    ]
+    saida = capsys.readouterr().out
+    assert saida.count(" enviada\n") == 4
+
+
+def test_a_tag_ja_presente_com_o_mesmo_digest_nao_e_regravada(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pasta, digests = _artefatos(tmp_path)
+    existente = _tag(f"{_VERSAO}-pg17")
+    skopeo = _SkopeoFalso(digests, {existente: _digest("17")})
+
+    assert _enviar(_raiz(tmp_path), pasta, skopeo) == 0
+
+    copiadas = [destino for subcomando, destino in skopeo.resumo() if subcomando == "copy"]
+    assert existente not in copiadas
+    # Controle positivo: a tag existente foi lida, e as ausentes das outras majors foram enviadas.
+    assert ("inspect", existente) in skopeo.resumo()
+    assert copiadas == [_tag(f"{_VERSAO}-pg{m}") for m in ("16", "18", "19")]
+    assert f"{existente} {_digest('17')} já presente, mantida" in capsys.readouterr().out
+
+
+def test_a_tag_com_outro_digest_faz_o_envio_falhar_sem_enviar_nenhuma(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    raiz = _raiz(tmp_path)
+    pasta, digests = _artefatos(tmp_path)
+    divergente = _tag(f"{_VERSAO}-pg19")
+    skopeo = _SkopeoFalso(digests, {divergente: _OUTRO_DIGEST})
+
+    assert _enviar(raiz, pasta, skopeo) == 1
+
+    assert [subcomando for subcomando, _ in skopeo.resumo()] == ["inspect"] * 4
+    assert skopeo.tags == {divergente: _OUTRO_DIGEST}
+    erro = capsys.readouterr().err
+    assert "já foi publicada com outro conteúdo" in erro
+    assert f"{divergente} aponta {_OUTRO_DIGEST}" in erro
+    # Controle positivo: o mesmo cenário sem a divergência envia as quatro.
+    sem_divergencia = _SkopeoFalso(digests)
+    assert _enviar(raiz, pasta, sem_divergencia) == 0
+    assert len(sem_divergencia.tags) == 4
+
+
+def test_o_digest_que_nao_confere_depois_do_envio_faz_o_envio_falhar(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pasta, digests = _artefatos(tmp_path)
+    skopeo = _SkopeoFalso(digests)
+    skopeo.corromper = True
+
+    assert _enviar(_raiz(tmp_path), pasta, skopeo) == 1
+
+    tag = _tag(f"{_VERSAO}-pg16")
+    assert skopeo.resumo()[-2:] == [("copy", tag), ("inspect", tag)]
+    assert f"{tag} aponta {_OUTRO_DIGEST}, e não {_digest('16')}" in capsys.readouterr().err
+
+
+def test_o_enviar_grava_os_digests_na_saida_do_passo(tmp_path: Path) -> None:
+    pasta, digests = _artefatos(tmp_path)
+    saida = tmp_path / "github_output"
+    saida.write_text("anterior=1\n", encoding="utf-8")
+
+    assert _enviar(_raiz(tmp_path), pasta, _SkopeoFalso(digests), "--saida", str(saida)) == 0
+
+    linhas = saida.read_text(encoding="utf-8").splitlines()
+    assert linhas == ["anterior=1", *(f"pg{m}={_digest(m)}" for m in _MAJORS)]
+
+
+def test_a_saida_que_nao_pode_ser_gravada_faz_o_passo_falhar(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pasta, digests = _artefatos(tmp_path)
+
+    # Uma pasta no lugar do arquivo de saída.
+    assert _enviar(_raiz(tmp_path), pasta, _SkopeoFalso(digests), "--saida", str(pasta)) == 1
+
+    assert "não deu para gravar a saída do passo" in capsys.readouterr().err
+
+
+def test_falta_um_arquivo_oci_e_nada_roda(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pasta, digests = _artefatos(tmp_path, ("16", "17", "19"))
+    skopeo = _SkopeoFalso(digests)
+
+    assert _enviar(_raiz(tmp_path), pasta, skopeo) == 1
+
+    assert skopeo.chamadas == []
+    erro = capsys.readouterr().err
+    assert "faltam os arquivos OCI" in erro
+    assert "copiafiel-pg18.tar" in erro
+
+
+@pytest.mark.parametrize(
+    ("subcomando", "mensagem"),
+    [("inspect", "não deu para ler"), ("copy", "não deu para enviar")],
+)
+def test_o_skopeo_que_falha_faz_o_passo_falhar_com_o_erro_dele(
+    subcomando: str, mensagem: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pasta, digests = _artefatos(tmp_path)
+    skopeo = _SkopeoFalso(digests)
+    skopeo.falhas[subcomando] = Resultado(1, "", "aviso\nError: dial tcp: no such host\n")
+
+    assert _enviar(_raiz(tmp_path), pasta, skopeo) == 1
+
+    erro = capsys.readouterr().err
+    assert mensagem in erro
+    assert erro.rstrip().endswith("Error: dial tcp: no such host")
+
+
+def test_o_registro_que_devolve_um_digest_invalido_e_recusado(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pasta, digests = _artefatos(tmp_path)
+    skopeo = _SkopeoFalso(digests)
+    skopeo.falhas["inspect"] = Resultado(0, "sha256:curto\n", "")
+
+    assert _enviar(_raiz(tmp_path), pasta, skopeo) == 1
+
+    assert "digest inválido" in capsys.readouterr().err
+
+
+def test_o_sem_tls_desliga_a_verificacao_so_quando_pedido(tmp_path: Path) -> None:
+    raiz = _raiz(tmp_path)
+    pasta, digests = _artefatos(tmp_path)
+    com_tls = _SkopeoFalso(digests)
+    sem_tls = _SkopeoFalso(digests)
+
+    assert _enviar(raiz, pasta, com_tls) == 0
+    assert _enviar(raiz, pasta, sem_tls, "--sem-tls") == 0
+
+    assert not any("verify=false" in a for c in com_tls.chamadas for a in c)
+    for chamada in sem_tls.chamadas:
+        opcoes = {a for a in chamada if a.endswith("verify=false")}
+        esperadas = (
+            {"--tls-verify=false"}
+            if chamada[1] == "inspect"
+            else {
+                "--src-tls-verify=false",
+                "--dest-tls-verify=false",
+            }
+        )
+        assert opcoes == esperadas, chamada
+
+
+@pytest.mark.parametrize(
+    ("registro", "versao", "majors", "mensagem"),
+    [
+        ("localhost:5000/copiafiel:1.0", _VERSAO, _MAJORS, "sem tag"),
+        ("Localhost/copiafiel", _VERSAO, _MAJORS, "sem tag"),
+        (_REGISTRO, "1.0+local", _MAJORS, "não cabe numa tag"),
+        (_REGISTRO, _VERSAO, (), "nenhuma pasta docker/pgNN"),
+    ],
+    ids=["com-tag", "maiuscula", "versao-local", "sem-majors"],
+)
+def test_registro_versao_ou_majors_invalidos_sao_recusados(
+    registro: str,
+    versao: str,
+    majors: tuple[str, ...],
+    mensagem: str,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # O controle positivo é o teste do mover logo abaixo: registro, versão e majors válidos movem.
+    raiz = _raiz(tmp_path, versao=versao, majors=majors)
+    skopeo = _SkopeoFalso({})
+
+    assert main(["mover", "--registro", registro], raiz=raiz, executar=skopeo) == 1
+
+    assert skopeo.chamadas == []
+    assert mensagem in capsys.readouterr().err
+
+
+def test_o_mover_aponta_cada_pgnn_para_o_digest_da_versao(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    versoes = {_tag(f"{_VERSAO}-pg{m}"): _digest(m) for m in _MAJORS}
+    # A pg17 aponta uma versão anterior: o movimento a atualiza.
+    skopeo = _SkopeoFalso({}, {**versoes, _tag("pg17"): _OUTRO_DIGEST})
+
+    argumentos = ["mover", "--registro", _REGISTRO]
+    assert main(argumentos, raiz=_raiz(tmp_path), executar=skopeo) == 0
+
+    assert skopeo.tags == {**versoes, **{_tag(f"pg{m}"): _digest(m) for m in _MAJORS}}
+    copias = [c for c in skopeo.chamadas if c[1] == "copy"]
+    assert [c[-2] for c in copias] == [f"docker://{_REGISTRO}@{_digest(m)}" for m in _MAJORS]
+    assert skopeo.resumo()[4:6] == [("copy", _tag("pg16")), ("inspect", _tag("pg16"))]
+    assert f"{_tag('pg19')} -> {_digest('19')}" in capsys.readouterr().out
+
+
+def test_o_mover_sem_uma_tag_da_versao_nao_move_nenhuma(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    raiz = _raiz(tmp_path)
+    versoes = {_tag(f"{_VERSAO}-pg{m}"): _digest(m) for m in _MAJORS}
+    sem_pg19 = {tag: d for tag, d in versoes.items() if not tag.endswith("-pg19")}
+    skopeo = _SkopeoFalso({}, sem_pg19)
+
+    assert main(["mover", "--registro", _REGISTRO], raiz=raiz, executar=skopeo) == 1
+
+    assert [subcomando for subcomando, _ in skopeo.resumo()] == ["inspect"] * 4
+    assert skopeo.tags == sem_pg19
+    assert f"{_tag(f'{_VERSAO}-pg19')} não está no registro" in capsys.readouterr().err
+    # Controle positivo: com as quatro, o mesmo mover move.
+    completo = _SkopeoFalso({}, versoes)
+    assert main(["mover", "--registro", _REGISTRO], raiz=raiz, executar=completo) == 0
+    assert len(completo.tags) == 8
+
+
+def test_a_execucao_padrao_roda_o_processo_e_devolve_o_resultado() -> None:
+    # O filho escreve UTF-8, como o skopeo; no Windows, o print usaria a página de código.
+    filho = (
+        "import sys; sys.stdout.buffer.write('ç\\n'.encode()); sys.stderr.write('e'); sys.exit(3)"
+    )
+    resultado = executar_processo([sys.executable, "-c", filho])
+
+    assert resultado == Resultado(3, "ç\n", "e")
 
 
 def test_sem_subcomando_a_linha_de_comando_falha() -> None:

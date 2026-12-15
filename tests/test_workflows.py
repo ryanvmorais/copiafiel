@@ -6,7 +6,9 @@ não a mais nova do dia; a revisão de dependências barra a vulnerabilidade em 
 grafo; a auditoria do lock passa pelo filtro que só reprova em severidade alta, crítica ou
 desconhecida; e um run só é cancelado por outro do mesmo pull request, para nenhum commit da
 ``main`` ficar sem conferência. E as da imagem: o ``imagem.yml`` só lê, constrói o arquivo OCI uma
-vez, sem as atestações do ``buildx``, e o Trivy varre e descreve esse arquivo, não outra imagem.
+vez, sem as atestações do ``buildx``, e o Trivy varre e descreve esse arquivo, não outra imagem. E
+as do ensaio: ele só lê, só roda com as quatro majors verdes, usa um registro fixado por digest e
+envia, retoma e move só pelo ``scripts/publicacao.py``.
 Isolamento: os workflows são lidos como texto (sem biblioteca de YAML); nada é executado nem fala
 com a rede.
 """
@@ -117,9 +119,11 @@ def _comandos(workflow: Path, comando: str) -> list[str]:
     Returns:
         list[str]: Cada chamada, numa linha só.
     """
-    # Um comando longo vem quebrado com `\` no fim da linha; junta antes de procurar.
+    # Um comando longo vem quebrado com `\` no fim da linha; junta antes de procurar. Um comando
+    # curto vem na própria linha do `run:`.
     texto = re.sub(r" \\\n\s+", " ", workflow.read_text(encoding="utf-8"))
-    return [linha.strip() for linha in texto.splitlines() if linha.strip().startswith(comando)]
+    linhas = (linha.strip().removeprefix("run: ") for linha in texto.splitlines())
+    return [linha for linha in linhas if linha.startswith(comando)]
 
 
 def _gatilhos(workflow: Path) -> set[str]:
@@ -243,3 +247,64 @@ def test_o_trivy_varre_e_gera_o_sbom_do_arquivo_oci() -> None:
     sbom = [passo for passo in passos if "format: spdx-json" in passo]
     assert len(sbom) == 1
     assert "output: sbom-pg${{ matrix.major }}.spdx.json" in sbom[0]
+
+
+def test_o_ensaio_so_le_e_so_roda_depois_das_quatro_majors() -> None:
+    ci = _WORKFLOWS / "ci.yml"
+    linhas = _linhas(ci)
+    ensaio = linhas[linhas.index("  ensaio:") :]
+
+    # A igualdade é também o controle positivo: o bloco do job foi achado e lido. O controle de
+    # uma permissão de escrita achada pelo teste vem com o job que publica de verdade.
+    assert _permissoes(ci)["ensaio"] == {"contents: read"}
+    assert [linha for linha in linhas if re.search(r":\s*write\b", linha)] == []
+    assert "    needs: imagem" in ensaio
+
+
+def test_toda_imagem_de_servico_e_fixada_por_digest() -> None:
+    imagens = [
+        linha.strip()
+        for arquivo in sorted(_WORKFLOWS.glob("*.yml"))
+        for linha in _linhas(arquivo)
+        if linha.strip().startswith("image:")
+    ]
+
+    # Controle positivo: o registro do ensaio está entre as imagens achadas.
+    assert any(imagem.startswith("image: registry:3.") for imagem in imagens)
+    fixada = re.compile(r"image: [\w./-]+:[\w.-]+@sha256:[0-9a-f]{64}")
+    assert [imagem for imagem in imagens if not fixada.fullmatch(imagem)] == []
+
+
+def test_o_ensaio_envia_duas_vezes_e_move_pelo_script() -> None:
+    ci = _WORKFLOWS / "ci.yml"
+    # Junta as linhas quebradas e acha cada chamada do script, mesmo dentro de um `$(...)`.
+    texto = re.sub(r" \\\n\s+", " ", ci.read_text(encoding="utf-8"))
+    chamadas = re.findall(r"uv run --no-project scripts/publicacao\.py (\w+)([^\n)]*)", texto)
+
+    # A segunda chamada do enviar é a retomada; o mover vem por último.
+    assert [subcomando for subcomando, _ in chamadas] == ["enviar", "enviar", "mover"]
+    for _, argumentos in chamadas:
+        assert '--registro "$REGISTRO"' in argumentos
+        assert "--sem-tls" in argumentos.split()
+    # A retomada falha se o script disser que enviou uma tag: ela já estava lá.
+    retomada = texto[texto.index("name: Envia de novo") : texto.index("name: Move as tags")]
+    assert "grep -q ' enviada$' <<< \"$retomada\"" in retomada
+    assert "exit 1" in retomada
+
+
+def test_nenhum_workflow_envia_imagem_fora_do_script() -> None:
+    # O `--preserve-digests` mora no script, que o test_publicacao confere em toda cópia; uma
+    # cópia ou um push direto no YAML pularia essa guarda.
+    arquivos = sorted(_WORKFLOWS.glob("*.yml"))
+    diretos = [
+        chamada
+        for arquivo in arquivos
+        for comando in ("skopeo copy", "docker push", "crane", "oras")
+        for chamada in _comandos(arquivo, comando)
+    ]
+
+    # Controle positivo: uma chamada do skopeo no YAML é achada, com a linha quebrada junta.
+    leituras = _comandos(_WORKFLOWS / "ci.yml", "skopeo inspect")
+    assert len(leituras) == 1
+    assert "| jq" in leituras[0]
+    assert diretos == []
