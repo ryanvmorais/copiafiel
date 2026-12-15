@@ -4,7 +4,7 @@ Orientação para o Claude Code (claude.ai/code) ao trabalhar neste repositório
 
 ## Visão geral
 
-O Cópia Fiel faz backup de um banco PostgreSQL para um armazenamento compatível com S3 (Cloudflare R2, Backblaze B2, AWS S3), pensado para rodar como cron no Railway. A cada execução, o `copiafiel backup` confere a major do servidor, gera o dump com o `pg_dump`, restaura esse dump num Postgres temporário dentro do próprio contêiner e compara as contagens de linhas de cada tabela com as da origem, cifra com a chave pública do [age](https://age-encryption.org/) e envia com o `rclone`. O pacote `copiafiel/` usa só a biblioteca padrão e orquestra essas ferramentas por `subprocess`; há uma imagem por major do Postgres (16 a 19), construída e testada de ponta a ponta no CI, ainda sem publicação. O que o backup faz em detalhe, com os ADRs, está em [specs/002-backup/](specs/002-backup/); funcionalidade nova nasce como spec, em [specs/](specs/).
+O Cópia Fiel faz backup de um banco PostgreSQL para um armazenamento compatível com S3 (Cloudflare R2, Backblaze B2, AWS S3), pensado para rodar como cron no Railway. A cada execução, o `copiafiel backup` confere a major do servidor, gera o dump com o `pg_dump`, restaura esse dump num Postgres temporário dentro do próprio contêiner e compara as contagens de linhas de cada tabela com as da origem, cifra com a chave pública do [age](https://age-encryption.org/) e envia com o `rclone`. O pacote `copiafiel/` usa só a biblioteca padrão e orquestra essas ferramentas por `subprocess`; há uma imagem por major do Postgres (16 a 19), construída e testada de ponta a ponta no CI. Uma tag `vX.Y.Z` publica as quatro no GHCR (`ghcr.io/ryanvmorais/copiafiel`), com a proveniência e o SBOM atestados; nenhuma versão foi publicada ainda. O que o backup faz em detalhe, com os ADRs, está em [specs/002-backup/](specs/002-backup/), e a publicação, em [specs/003-publicacao/](specs/003-publicacao/); funcionalidade nova nasce como spec, em [specs/](specs/).
 
 ## Comandos
 
@@ -40,6 +40,10 @@ COPIAFIEL_PONTA_A_PONTA=1 COPIAFIEL_MAJOR=17 uv run pytest tests/ponta_a_ponta
 # Auditoria dos workflows, como o job `workflows` do CI
 GH_TOKEN=$(gh auth token) uvx --exclude-newer "7 days" zizmor .github/workflows
 
+# Os rótulos OCI que a publicação dá à imagem de uma major (sem rede; os outros subcomandos
+# estão na docstring do script)
+uv run --no-project scripts/publicacao.py rotulos --revisao "$(git rev-parse HEAD)" --major 17
+
 # Sobe um pacote no lock (o cooldown de 7 dias do [tool.uv] vale aqui também)
 uv lock --upgrade-package ruff
 ```
@@ -49,7 +53,9 @@ uv lock --upgrade-package ruff
 - **`copiafiel/`:** o pacote. Roda na imagem com o `python3` do Debian, sem ser instalado (`[tool.uv] package = false`); por isso a versão mora em `copiafiel/__init__.py` e um teste a compara com a do `pyproject.toml`. Os módulos, na ordem da execução: `__main__.py` (linha de comando e códigos de saída), `configuracao.py` (lê e valida as variáveis e monta o ambiente de cada processo), `origem.py` (major, sessão do snapshot, `pg_dump` e contagem), `prova.py` (o Postgres temporário só por socket), `backup.py` (orquestra, copia o dump para o `age` e o `pg_restore` ao mesmo tempo e garante a limpeza), `envio.py` (nome do objeto e `rclone copyto`) e `registro.py` (o log, com a máscara de segredos).
 - **`copiafiel/processos.py`:** a fronteira com o sistema, o único módulo que importa o `subprocess`; todo processo abre com lista de argumentos, sem shell, e com o ambiente montado por quem chama. Os testes unitários trocam o `ExecutorDoSistema` pelos processos falsos de `tests/falsos.py`.
 - **Uma imagem por major do Postgres:** `docker/pgNN/Dockerfile` parte da imagem oficial `postgres:NN-trixie`, fixada por digest, e roda o `docker/instalar.sh` (o `python3` do Debian, o `age` e o `rclone` com o SHA-256 conferido). Os quatro Dockerfiles só diferem no `FROM`, e o `tests/test_docker.py` confere. O `pg_dump` só faz backup de servidor da mesma major (ADR-4), por isso não há imagem `latest`.
-- **`tests/ponta_a_ponta/`:** constrói a origem, sobe o versitygw como S3 local, roda a imagem e executa o bloco de recuperação lido do `README.md` (`tests/recuperacao.py`). O CI roda um job por major, com o Trivy sobre a imagem; as exceções dele ficam no `.trivyignore.yaml`, cada uma com motivo e vencimento.
+- **`tests/ponta_a_ponta/`:** constrói a origem, sobe o versitygw como S3 local, roda a imagem e executa o bloco de recuperação lido do `README.md` (`tests/recuperacao.py`). Roda dentro do `imagem.yml`, a seguir.
+- **`.github/workflows/imagem.yml`:** o workflow reutilizável que constrói cada major uma vez, como arquivo OCI (`buildx` sem a proveniência e o SBOM próprios), confere que a imagem carregada no Docker tem o digest do arquivo, roda o ponta a ponta, passa o Trivy (as exceções ficam no `.trivyignore.yaml`, cada uma com motivo e vencimento) e gera o SBOM; o arquivo e o SBOM viram o artefato `imagem-pgNN`. O `ci.yml` o chama em todo pull request e na `main`, e o job `ensaio` publica os quatro arquivos num `registry:3` local, sem credencial; o `publicacao.yml` o chama numa tag `vX.Y.Z`, entre o job `conferir` e o `publicar`, que envia ao GHCR, atesta cada digest e só então move as `pgNN`.
+- **`scripts/publicacao.py`:** toda decisão da publicação (conferir a tag, rótulos, digest do arquivo OCI, `enviar` e `mover` pelo `skopeo`), só com a biblioteca padrão e testada sem rede por `tests/test_publicacao.py`; o YAML só encadeia os passos, e o mesmo script roda no ensaio e no GHCR. Os testes dos workflows (`tests/test_workflows.py`) leem o YAML como texto.
 - **`scripts/auditoria_severidade.py`:** o filtro do pip-audit, usado pelo CI e pelo `pip-audit.yml` semanal.
 - **`.claude/hooks/`:** hooks do Claude Code deste repositório (diagnóstico na abertura da sessão, bloqueio da edição do `uv.lock`, formatação do `.py` editado, ruff e mypy no fim do turno). Rodam com o `python3` do sistema e são testados por `tests/test_hooks_claude.py`.
 
@@ -62,6 +68,9 @@ uv lock --upgrade-package ruff
 - ⚠️ Só o código 0 diz que o dump, a prova, a cifra e o envio deram certo; a prova que falha sobe o arquivo cifrado mesmo assim e sai com 3 (ADR-10).
 - ⚠️ O bloco `bash` da seção de recuperação do README é executado pelo teste de ponta a ponta: mudá-lo muda o teste, e o do `README.en.md` precisa ser idêntico.
 - ⚠️ Sem argumento, a linha de comando sai com código 2: num cron, uma chamada incompleta aparece como falha, nunca como backup feito.
+- ⚠️ A tag `X.Y.Z-pgNN` nunca muda de conteúdo: o `enviar` lê as quatro no registro antes de enviar qualquer uma, uma com outro digest falha sem enviar nada, e uma com o mesmo digest fica como está (a retomada).
+- ⚠️ Só o job `publicar` do `publicacao.yml` escreve: `packages`, `id-token` e `attestations: write` ficam nele, o `ensaio` e os outros jobs só leem, e nenhum workflow usa segredo cadastrado (o login é pelo `GITHUB_TOKEN`).
+- ⚠️ O que vai ao registro é o arquivo OCI que o `imagem.yml` testou, com o digest preservado; nenhum workflow chama `skopeo copy`, `docker push`, `crane` ou `oras` fora do script, e nenhuma `pgNN` se move antes das atestações das quatro majors.
 - ⚠️ Toda Action é fixada por SHA completo, com a versão no comentário; o repositório exige isso nas configurações do Actions, e um `uses:` por tag faz o workflow falhar.
 - ⚠️ O `dependency-review` **não** é check obrigatório, de propósito: uma CVE publicada depois de o PR abrir não pode travar o PR que a corrige.
 - ⚠️ O `[tool.uv] exclude-newer = "7 days"` e o `--exclude-newer "7 days"` dos `uvx` são o cooldown contra versão sequestrada; não os tire para "pegar a versão de hoje" (correção de segurança entra por `exclude-newer-package`).
@@ -100,6 +109,6 @@ Na dúvida, o nível de cima.
 ## Dependências
 
 - Nenhuma dependência de runtime: só a biblioteca padrão.
-- As imagens base são fixadas por digest, e o Dependabot as sobe, um bloco `docker` por major. O `age` e o `rclone` (versão e SHA-256 no `docker/instalar.sh`) e o versitygw (em `tests/ponta_a_ponta/test_ponta_a_ponta.py`) ficam fora do Dependabot: sobem à mão, com a mesma espera de 7 dias.
+- As imagens base são fixadas por digest, e o Dependabot as sobe, um bloco `docker` por major. O `age` e o `rclone` (versão e SHA-256 no `docker/instalar.sh`), o versitygw (em `tests/ponta_a_ponta/test_ponta_a_ponta.py`) e o `registry` do ensaio (no `ci.yml`) ficam fora do Dependabot: sobem à mão, com a mesma espera de 7 dias. O `skopeo` é o da imagem do runner, e o log do ensaio e da publicação mostra a versão.
 - As ferramentas ficam em `[dependency-groups] dev` só com piso (`>=`); o `uv.lock` trava o grafo.
 - As ferramentas de linha de comando do CI (pip-audit, zizmor) rodam por `uvx`, fora do lock, com o mesmo cooldown. O relatório do pip-audit passa por `scripts/auditoria_severidade.py`, que só reprova em severidade alta, crítica ou desconhecida (a que justifica furar a espera de 7 dias); baixa e moderada saem no log.

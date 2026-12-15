@@ -1,6 +1,6 @@
 ---
 feature: Publicação das imagens no GHCR com proveniência e SBOM atestados
-status: em andamento
+status: concluído
 date: 2026-12-15
 related:
   - 003-publicacao/requirements.md
@@ -66,8 +66,8 @@ Bloqueada por: Etapa 2.
 
 Entrega de ponta a ponta: quem contribui entende, pelo repositório, como uma versão vira imagem publicada, o que o ensaio confere em cada pull request e o que não pode regredir.
 
-- [ ] `CLAUDE.md`: a arquitetura e os comandos com o `imagem.yml`, o ensaio e a publicação; no "Não regredir", a tag de versão que nunca muda de conteúdo, a escrita só no `publicar` e as atestações antes do movimento das `pgNN`. — RF-05, RNF-01, ADR-8
-- [ ] `docs/stack.md`: o `skopeo`, a `actions/attest` e o `registry:3`, com o que cada um faz e por que foi escolhido. — ADR-3, ADR-4, ADR-9
-- [ ] `CONTRIBUTING.md`: o ensaio da publicação em todo pull request e o que muda num pull request que toca os workflows de imagem. — RF-08
-- [ ] `specs/README.md` e os três arquivos desta spec com `status: concluído`, e o `## Desvios` e as `## Notas de implementação` do `design.md` se houver o que pôr. —
-- [ ] Portão de qualidade. —
+- [x] `CLAUDE.md`: a arquitetura e os comandos com o `imagem.yml`, o ensaio e a publicação; no "Não regredir", a tag de versão que nunca muda de conteúdo, a escrita só no `publicar` e as atestações antes do movimento das `pgNN`. — RF-05, RNF-01, ADR-8
+- [x] `docs/stack.md`: o `skopeo`, a `actions/attest` e o `registry:3`, com o que cada um faz e por que foi escolhido. — ADR-3, ADR-4, ADR-9
+- [x] `CONTRIBUTING.md`: o ensaio da publicação em todo pull request e o que muda num pull request que toca os workflows de imagem. — RF-08
+- [x] `specs/README.md` e os três arquivos desta spec com `status: concluído`, e o `## Desvios` e as `## Notas de implementação` do `design.md` se houver o que pôr. — sem desvio nem nota novos na Etapa 3
+- [x] Portão de qualidade. — 299 passed; ruff e mypy verdes; os workflows não mudaram na Etapa 3

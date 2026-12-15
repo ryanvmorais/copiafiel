@@ -10,7 +10,7 @@ Cada linha do índice traz o número com o link, o que a spec entrega, o marco `
 | ------------------------------------- | -------------------------------------------------------------------------------------- | ------ | ------------ |
 | [001](001-fundacao/requirements.md)   | Fundação: portão local, CI, trilha de segurança, guardas do Claude Code e documentação | `v0.1` | concluído    |
 | [002](002-backup/requirements.md)     | Backup cifrado com a restauração provada a cada execução                               | `v0.2` | concluído    |
-| [003](003-publicacao/requirements.md) | Publicação das imagens no GHCR, com proveniência e SBOM atestados                      | `v0.3` | em andamento |
+| [003](003-publicacao/requirements.md) | Publicação das imagens no GHCR, com proveniência e SBOM atestados                      | `v0.3` | concluído    |
 
 ## Convenções
 

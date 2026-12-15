@@ -34,6 +34,17 @@ O projeto usa o [uv](https://docs.astral.sh/uv/). Os comandos para criar o ambie
 - todo `setup-uv` com `version: latest-known`, para o uv ser uma versão que a Action fixada já conhece; `tests/test_workflows.py` confere;
 - o job do [zizmor](https://docs.zizmor.sh/) no CI passa sem achado.
 
+## Mudando a imagem ou a publicação
+
+Uma tag de versão publica as imagens no GHCR pelo `publicacao.yml`, e esse caminho não roda em pull request. Para que um erro nele apareça antes do lançamento, o CI de todo pull request faz o **ensaio da publicação**: constrói as quatro majors pelo `imagem.yml`, roda o teste de ponta a ponta e o Trivy em cada uma e, no job `Ensaio da publicação`, envia os mesmos arquivos OCI a um registro local, com as tags que a versão do `pyproject.toml` produziria, sem login e sem atestação. O último passo do job mostra o digest e os rótulos de cada tag `pgNN`: confira-os quando o pull request mudar o que entra na imagem (os Dockerfiles, o `docker/instalar.sh`, o pacote `copiafiel/`) ou o caminho de publicação.
+
+Num pull request que toca o `imagem.yml`, o `publicacao.yml` ou o `scripts/publicacao.py`:
+
+- toda decisão (que tag publica, que rótulos, se uma tag já existe com outro digest) fica no `scripts/publicacao.py`, testada sem rede por `tests/test_publicacao.py`; o YAML só encadeia os passos;
+- nenhum workflow copia imagem fora do script (`skopeo copy`, `docker push`, `crane`, `oras`), e o script copia sempre com o digest preservado, para que o registro receba a imagem testada;
+- as permissões de escrita (`packages`, `id-token` e `attestations: write`) ficam só no job `publicar`, e nenhum workflow usa segredo cadastrado;
+- o login no GHCR e as atestações só rodam numa tag de versão; o `tests/test_workflows.py` confere o gatilho, as permissões e a ordem dos passos do `publicacao.yml`, e é ele que o pull request precisa manter verde.
+
 ## Relatando problemas de segurança
 
 Não abra issue pública para vulnerabilidade no próprio Cópia Fiel: veja o [SECURITY.md](SECURITY.md).
