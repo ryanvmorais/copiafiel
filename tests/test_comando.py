@@ -25,3 +25,88 @@ def test_sem_argumento_mostra_o_uso_e_falha(capsys: pytest.CaptureFixture[str]) 
     # Num agendador, uma chamada incompleta tem de aparecer como falha, nunca como backup feito.
     assert main([]) == 2
     assert capsys.readouterr().err.startswith("usage: copiafiel")
+
+
+@pytest.mark.parametrize(
+    "argumentos", [["restaurar"], ["--senha", "x"], ["backup", "--senha", "x"]]
+)
+def test_subcomando_ou_opcao_desconhecida_mostra_o_uso_e_falha(
+    argumentos: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    # O backup não aceita configuração por argumento: a senha não vai para a lista de processos.
+    with pytest.raises(SystemExit) as saida:
+        main(argumentos)
+
+    assert saida.value.code == 2
+    assert capsys.readouterr().err.startswith("usage: copiafiel")
+
+
+# ---------------------------------------------------------------------------
+# Subcomando backup
+# ---------------------------------------------------------------------------
+
+SENHA = "s3nh4-da-origem"
+
+VARIAVEIS = {
+    "DATABASE_URL": f"postgresql://app:{SENHA}@db.exemplo:5432/railway",
+    "AGE_RECIPIENTS": "age1primeira",
+    "S3_ENDPOINT": "https://conta.r2.cloudflarestorage.com",
+    "S3_BUCKET": "backups",
+    "S3_ACCESS_KEY_ID": "id-do-armazenamento",
+    "S3_SECRET_ACCESS_KEY": "segredo-do-armazenamento",
+}
+
+
+@pytest.fixture
+def ambiente(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
+    """
+    Limpa as variáveis do backup que o ambiente de quem roda os testes possa ter.
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): desfaz as mudanças no fim do teste.
+
+    Returns:
+        pytest.MonkeyPatch: o mesmo, para o teste definir as variáveis.
+    """
+    for nome in [*VARIAVEIS, "S3_PREFIX", "S3_REGION"]:
+        monkeypatch.delenv(nome, raising=False)
+    return monkeypatch
+
+
+def test_backup_sem_as_variaveis_nomeia_cada_uma_e_falha(
+    ambiente: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ambiente.setenv("S3_BUCKET", "backups")
+
+    assert main(["backup"]) == 1
+    capturado = capsys.readouterr()
+    assert capturado.err == (
+        "[configuração] faltam as variáveis de ambiente DATABASE_URL, AGE_RECIPIENTS, "
+        "S3_ENDPOINT, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY\n"
+    )
+    assert capturado.out == ""
+
+
+def test_backup_com_a_url_malformada_falha_sem_mostrar_a_senha(
+    ambiente: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for nome, valor in VARIAVEIS.items():
+        ambiente.setenv(nome, valor)
+    ambiente.setenv("DATABASE_URL", f"postgresql://app:{SENHA}@db.exemplo:porta/railway")
+
+    assert main(["backup"]) == 1
+    assert capsys.readouterr().err == (
+        "[configuração] DATABASE_URL malformada: a porta não é um número\n"
+    )
+
+
+def test_backup_com_a_configuracao_completa_passa_da_configuracao(
+    ambiente: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Controle dos dois testes acima: com tudo definido, a configuração não reclama. Sem o backup
+    # feito, o comando sai com falha, nunca com 0.
+    for nome, valor in VARIAVEIS.items():
+        ambiente.setenv(nome, valor)
+
+    assert main(["backup"]) == 1
+    assert capsys.readouterr().err == "[backup] o backup ainda não está implementado\n"
