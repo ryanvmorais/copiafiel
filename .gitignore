@@ -1,0 +1,42 @@
+# --- 1. PYTHON: BYTECODE, BUILD E EMPACOTAMENTO ---
+# Bytecode compilado e saída do build: tudo regenerado, nunca é código-fonte.
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# --- 2. AMBIENTES VIRTUAIS (uv) ---
+# O `uv sync` recria. O uv.lock É versionado, para o ambiente sair igual em toda máquina.
+.venv/
+venv/
+
+# --- 3. CACHES DAS FERRAMENTAS ---
+# ruff, mypy, pytest e coverage: aceleram a máquina local, não servem no Git.
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# --- 4. DUMPS E BACKUPS ---
+# Um dump traz os dados do banco, cifrado ou não: nunca entra no repositório, nem de teste.
+*.dump
+*.backup
+*.sql
+*.age
+
+# --- 5. SEGREDOS E CONFIGURAÇÃO LOCAL ---
+# Segredo de verdade mora no cofre da plataforma (variáveis do Railway, secrets do GitHub).
+.env
+# A identidade (chave privada) do age; `key.txt` é o nome do exemplo da documentação do age.
+key.txt
+*.key
+
+# --- 6. EDITOR E SISTEMA OPERACIONAL ---
+# Preferências do editor e arquivos do sistema, pessoais de cada máquina.
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

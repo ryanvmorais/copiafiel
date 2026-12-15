@@ -1,0 +1,90 @@
+# Code scanning com CodeQL, como workflow no repositório em vez do "default setup" do GitHub: o
+# default setup roda num rótulo de runner que o repositório não controla, e os runs dele não podem
+# ser reexecutados. Aqui o rótulo é fixo como em todo workflow, e um job travado pode ser repetido.
+#
+# Um job por linguagem, cada um com a própria categoria, para os alertas não se misturarem:
+#   actions   os próprios arquivos de workflow
+#   python    o pacote e os testes
+# Nenhum precisa de build (`build-mode: none`): o CodeQL lê o código-fonte.
+#
+# Em repositório privado sem GitHub Code Security (plano Free), o code scanning não está
+# disponível: o job `visibilidade` descobre isso e a análise é pulada, em vez de falhar.
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  # Domingo, 09:00 em São Paulo (12:00 UTC), junto do Dependabot: consultas novas chegam no pacote
+  # do CodeQL sem mudança neste repositório.
+  schedule:
+    - cron: "0 12 * * 0"
+  workflow_dispatch:
+
+# Só leitura por padrão; o job de análise pede o único escopo a mais de que precisa.
+permissions:
+  contents: read
+
+# Um push novo no mesmo pull request torna a análise anterior inútil; na main e no agendamento cada
+# run tem o próprio grupo, para nenhum resultado se perder.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  visibilidade:
+    name: Visibilidade do repositório
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      publico: ${{ steps.consulta.outputs.publico }}
+    steps:
+      # O payload do evento `schedule` não traz o repositório, então `github.event.repository` não
+      # serve de guarda em todos os gatilhos; a API responde em qualquer um deles.
+      - name: Consulta a visibilidade pela API
+        id: consulta
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          visibilidade="$(gh api "repos/${GITHUB_REPOSITORY}" --jq .visibility)"
+          echo "Visibilidade: ${visibilidade}"
+          case "${visibilidade}" in
+            public) echo "publico=true" >> "${GITHUB_OUTPUT}" ;;
+            private | internal) echo "publico=false" >> "${GITHUB_OUTPUT}" ;;
+            *)
+              echo "::error::Visibilidade inesperada: a análise não pode ser pulada sem certeza."
+              exit 1
+              ;;
+          esac
+
+  analise:
+    name: Analyze (${{ matrix.language }})
+    needs: visibilidade
+    if: needs.visibilidade.outputs.publico == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read # Lê o código a analisar.
+      security-events: write # Envia os resultados (SARIF) para a aba Security.
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [actions, python]
+    steps:
+      - name: Baixa o código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nenhum passo seguinte precisa do token do GitHub; ele não fica no disco.
+          persist-credentials: false
+
+      - name: Inicializa o CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+
+      - name: Analisa
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: "/language:${{ matrix.language }}"

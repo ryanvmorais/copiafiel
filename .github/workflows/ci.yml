@@ -1,0 +1,136 @@
+# Pipeline de CI (GitHub Actions). Três jobs independentes, cada um espelhando uma parte do
+# portão local (.githooks/pre-commit), para que verde no CI signifique o mesmo que verde na máquina:
+#   qualidade   ruff, ruff format, mypy e pytest de 3.13 (o piso, o python3 da imagem) até 3.15
+#               (a estável mais nova)
+#   seguranca   pip-audit sobre o uv.lock (CVEs conhecidas no grafo travado); reprova só em
+#               severidade alta, crítica ou desconhecida (scripts/auditoria_severidade.py)
+#   workflows   zizmor sobre .github/workflows/ (pins, permissões, injeção de expressão)
+#
+# Roda em pull request, em todo push na main (o commit do merge também é conferido) e à mão.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Só leitura por padrão; um job que precise de mais declara no próprio job (hoje nenhum precisa).
+permissions:
+  contents: read
+
+# Um push novo no mesmo pull request cancela o run que ficou obsoleto; fora de pull request cada
+# run tem o próprio grupo, e nenhum commit da main fica sem conferência.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  qualidade:
+    # Os checks obrigatórios da main usam este nome ("Qualidade (Python 3.13)"): renomear o job
+    # exige atualizar a proteção da branch, ou todo PR fica esperando um check que não roda.
+    name: Qualidade (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.13: o piso do requires-python e o python3 do Debian 13, que roda o pacote na imagem.
+        # 3.14: o python3 do Debian 14, a próxima base das imagens oficiais do Postgres.
+        # 3.15: a estável mais nova, que mostra cedo o que vem depois.
+        python-version: ["3.13", "3.14", "3.15"]
+    steps:
+      - name: Baixa o código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nenhum passo seguinte precisa do token do GitHub; ele não fica no disco.
+          persist-credentials: false
+
+      - name: Instala o uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          # O uv mais novo entre os que esta versão da Action traz com checksum: ele sobe junto
+          # com o SHA acima, depois da mesma espera de 7 dias do Dependabot.
+          version: latest-known
+          python-version: ${{ matrix.python-version }}
+          enable-cache: true
+
+      - name: Instala as dependências
+        run: uv sync --locked
+
+      - name: Mostra a versão do Python
+        run: uv run python -c "import sys; print(sys.version)"
+
+      - name: Ruff (lint)
+        run: uv run ruff check .
+
+      - name: Ruff (formatação)
+        run: uv run ruff format --check .
+
+      - name: Mypy
+        run: uv run mypy
+
+      - name: Pytest
+        run: uv run pytest --cov
+
+  seguranca:
+    name: Segurança (pip-audit)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - name: Baixa o código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nenhum passo seguinte precisa do token do GitHub; ele não fica no disco.
+          persist-credentials: false
+
+      - name: Instala o uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          # O uv mais novo entre os que esta versão da Action traz com checksum: ele sobe junto
+          # com o SHA acima, depois da mesma espera de 7 dias do Dependabot.
+          version: latest-known
+
+      - name: Exporta o uv.lock para requirements
+        run: uv export --frozen --no-emit-project --no-hashes --all-groups --all-extras -o requirements-audit.txt
+
+      # --no-deps: o export já traz o grafo completo e travado; sem isso o pip-audit resolveria de
+      # novo e auditaria um conjunto que não é o do lock. A ferramenta roda com o mesmo cooldown de
+      # 7 dias das dependências.
+      - name: pip-audit (CVEs conhecidas)
+        run: |
+          uvx --exclude-newer "7 days" pip-audit --requirement requirements-audit.txt \
+            --no-deps --disable-pip --format json --output auditoria.json || true
+
+      # Só alta, crítica ou desconhecida reprovam: é a severidade que justifica atualizar antes da
+      # espera de 7 dias. Baixa e moderada saem no log e esperam a atualização normal. O código de
+      # saída do pip-audit (1 com qualquer aviso) fica de lado; sem o relatório, o filtro reprova.
+      - name: Reprova só em severidade alta, crítica ou desconhecida
+        run: uv run --no-project scripts/auditoria_severidade.py auditoria.json
+
+  workflows:
+    name: Workflows (zizmor)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - name: Baixa o código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nenhum passo seguinte precisa do token do GitHub; ele não fica no disco.
+          persist-credentials: false
+
+      - name: Instala o uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          # O uv mais novo entre os que esta versão da Action traz com checksum: ele sobe junto
+          # com o SHA acima, depois da mesma espera de 7 dias do Dependabot.
+          version: latest-known
+
+      # Achado de qualquer severidade falha o job; o resultado sai no log, sem depender do code
+      # scanning (funciona também em repositório privado). O token de leitura liga as auditorias
+      # online (commit impostor, action com vulnerabilidade conhecida). Na máquina, o mesmo comando
+      # roda com `GH_TOKEN=$(gh auth token)`, ou com `--offline`.
+      - name: zizmor (auditoria dos workflows)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: uvx --exclude-newer "7 days" zizmor .github/workflows

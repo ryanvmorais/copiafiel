@@ -1,0 +1,122 @@
+# =============================================================================
+# Configuração do projeto (PEP 621): aplicação gerenciada com uv, distribuída como imagem.
+#
+#   [project]                 metadados; sem dependência de runtime (só a biblioteca padrão)
+#   [dependency-groups] dev   ferramentas de lint, formatação, tipos e testes
+#   [tool.*]                  configuração de uv, ruff, mypy, coverage e pytest
+#
+# As versões exatas de todo o grafo ficam no uv.lock (`uv lock`); as linhas abaixo são só
+# pisos.
+# =============================================================================
+
+[project]
+name = "copiafiel"
+# A versão das tags da imagem (`1.0.0-pgNN`); o `copiafiel/__init__.py` repete o valor, e um teste
+# confere que os dois andam juntos.
+version = "1.0.0.dev0"
+description = "Backup do Postgres cifrado com age, enviado para um armazenamento compatível com S3."
+readme = "README.md"
+# 3.13 é o piso: é o `python3` do Debian 13, a base das imagens, com correção de segurança até
+# 2029-10.
+requires-python = ">=3.13"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "Ryan Morais" }]
+# A imagem roda só com a biblioteca padrão: o trabalho pesado é do `pg_dump`, do `age` e do
+# `rclone`, chamados por `subprocess`.
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/ryanvmorais/copiafiel"
+Issues = "https://github.com/ryanvmorais/copiafiel/issues"
+
+[dependency-groups]
+dev = [
+    # Lint, formatação e tipos.
+    "ruff>=0.17.6",
+    "mypy>=2.4.1",
+    # Testes e cobertura.
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+]
+
+# --- Resolução (uv) ----------------------------------------------------------
+[tool.uv]
+# Aplicação: o uv não empacota nem instala o projeto; a imagem copia o pacote e o roda com
+# `python3 -m copiafiel`.
+package = false
+# O `uv lock` só aceita uma versão publicada há pelo menos uma semana: o mesmo cooldown do
+# Dependabot, para que uma versão sequestrada costume ser retirada antes de chegar ao lock. Uma
+# correção de segurança mais nova entra, só para o pacote dela, por `exclude-newer-package`.
+exclude-newer = "7 days"
+# Piso sem teto: um uv antigo que não entende a duração relativa acima falha com mensagem clara,
+# em vez de resolver sem corte.
+required-version = ">=0.13"
+
+# --- Lint e formatação (ruff) ------------------------------------------------
+[tool.ruff]
+# 100 colunas: cabe um diff lado a lado sem quebrar a maior parte das assinaturas anotadas.
+line-length = 100
+# O alvo é o piso do requires-python: o lint barra sintaxe nova demais para a 3.13.
+target-version = "py313"
+
+[tool.ruff.lint]
+# pycodestyle, pyflakes, isort, pyupgrade, bugbear, flake8-simplify, flake8-comprehensions,
+# ruff-native, pydocstyle (D213 pelo nome: a convenção google o desliga) e flake8-bandit
+# (segurança).
+select = ["E", "F", "I", "UP", "B", "SIM", "C4", "RUF", "D", "D213", "S"]
+ignore = [
+    "D212",  # a docstring abre com `"""` sozinho e o resumo vem na linha seguinte (D213)
+]
+
+[tool.ruff.lint.per-file-ignores]
+# O nome do teste diz o que ele prova (D103), e o `assert` é a forma do pytest (S101).
+"tests/**" = ["D103", "S101"]
+
+[tool.ruff.lint.isort]
+# O pacote e o script que os testes importam (pelo `pythonpath` do pytest).
+known-first-party = ["copiafiel", "auditoria_severidade"]
+
+[tool.ruff.lint.pydocstyle]
+# Seções do Google (`Args:`, `Returns:`, `Raises:`), como nas docstrings.
+convention = "google"
+
+[tool.ruff.format]
+# Formata também os exemplos de código dentro das docstrings.
+docstring-code-format = true
+
+# --- Tipos (mypy, strict) ----------------------------------------------------
+[tool.mypy]
+# Confere os tipos contra o piso, não contra o Python instalado na máquina.
+python_version = "3.13"
+strict = true
+# O `strict` deixa estes de fora; o conjunto pega bug real com pouco ruído.
+warn_unreachable = true
+enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool", "possibly-undefined"]
+# Os testes, os scripts e os hooks do Claude Code também são tipados: são pequenos o bastante para
+# isso sair barato.
+files = ["copiafiel", "tests", "scripts", ".claude/hooks"]
+# Os hooks importam o `projeto` pela pasta deles, como o Python faz ao rodar o script.
+mypy_path = ".claude/hooks"
+
+# --- Cobertura (pytest-cov) --------------------------------------------------
+# Fora da rodada padrão do `pytest`: `uv run pytest --cov` mede.
+[tool.coverage.run]
+source = ["copiafiel", "scripts"]
+# Mede também os ramos (o `else` que nunca rodou), não só as linhas.
+branch = true
+
+# O relatório mostra só o que falta: as linhas sem teste de cada arquivo, sem listar os completos.
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+
+# --- Testes (pytest) ---------------------------------------------------------
+[tool.pytest]
+strict = true  # strict_config, strict_markers, strict_xfail, strict_parametrization_ids
+addopts = ["-ra", "--durations=15"]  # os 15 testes mais lentos fecham toda rodada
+testpaths = ["tests"]  # o `pytest` sem argumento não desce em .venv/
+# O pacote não é instalado (package = false): os testes o importam da raiz, e os scripts, da pasta
+# deles, sem transformá-la em pacote.
+pythonpath = [".", "scripts"]
+filterwarnings = ["error"]  # aviso vira falha; uma exceção pontual vem com o motivo
