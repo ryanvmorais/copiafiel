@@ -8,7 +8,144 @@
 
 **O Cópia Fiel faz o backup do Postgres do Railway para o Cloudflare R2, ou para outro armazenamento compatível com S3: cifrado com age e com a restauração provada a cada execução.**
 
-> **Status:** em construção. O repositório tem a fundação do projeto, e a imagem ainda não foi publicada. O primeiro lançamento será a `1.0.0`.
+**Instalação:** construa a imagem da major do seu banco a partir deste repositório e agende-a como cron; os [seis passos](#início-rápido) estão logo abaixo.
+
+```text
+[origem] servidor 17.12, imagem pg17, banco railway
+[dump] 4.936.340 bytes em 2 s
+[prova] 3 tabelas, 1.250.000 linhas, contagens iguais à origem
+[envio] railway/2026-12-15T19-06-35Z-949d1e.pg17.dump.age, 4.939.199 bytes
+[resumo] backup concluído em 3 s
+```
+
+_Saída real da imagem pg17 contra um banco de teste com 1,25 milhão de linhas em três tabelas: uma linha por etapa, com os totais que provam que o dump voltou inteiro._
+
+O backup que o provedor do banco faz fica na mesma conta do banco, e quase ninguém confere se ele volta. Um dump pode sair truncado, depender de uma extensão que o servidor novo não tem ou parar no meio por falta de disco, e o defeito só aparece no dia do incidente, quando a cópia é a única saída. Testar a restauração à mão, toda semana, é o tipo de tarefa que ninguém mantém.
+
+Ele é feito para quem mantém um projeto com PostgreSQL, no Railway ou em qualquer lugar que rode um contêiner agendado, e quer uma cópia diária fora do provedor, que só quem tem a chave lê e que já provou que volta.
+
+> **Status:** em construção. As imagens são construídas e testadas no CI, mas ainda não são publicadas: você constrói a da sua major a partir deste repositório. O primeiro lançamento será a `1.0.0`.
+
+## O que ele faz
+
+A cada execução, o Cópia Fiel responde a uma pergunta: **se o banco sumisse agora, esta cópia o traria de volta?** Ele faz o dump, restaura esse dump num Postgres temporário dentro do próprio contêiner, compara as contagens e só então dá a execução por bem-sucedida.
+
+| O que pode dar errado | Como ele pega |
+| --- | --- |
+| O dump não restaura | Restaura cada dump num Postgres temporário, parando no primeiro erro |
+| Falta parte dos dados | Compara as linhas de cada tabela com as da origem, contadas no mesmo snapshot do dump |
+| O dump é de outra major | Confere a major do servidor antes do dump e recusa a diferente, dizendo qual imagem usar |
+| O bucket vaza | Cifra com a chave pública do age; a privada nunca vai ao contêiner |
+| Alguém com a credencial apaga os backups | Nunca lê nem apaga o bucket: grava com nome único, e a trava do bucket impede apagar |
+| Uma senha aparece no log | Mascara a senha e as chaves em todo o log, inclusive no erro das ferramentas |
+| O dump em claro fica no disco | O dump vai por pipe ao age e à restauração, e o diretório da execução é apagado no fim, mesmo na falha ou na interrupção pelo agendador |
+
+### O que ele garante
+
+- **Só o código 0 é backup bom.** O dump, a prova, a cifra e o envio deram certo; qualquer outro desfecho sai com outro código, e o agendador mostra a falha.
+- **A prova falha, a cópia sobe mesmo assim.** Um dump que restaura com erro ainda vale mais do que nenhum: o arquivo cifrado vai ao bucket, e a execução sai com o código 3.
+- **Nada em claro sai do contêiner.** O dump só deixa o contêiner cifrado, e a chave privada nunca é necessária onde ele roda.
+- **Nenhum backup antigo é tocado.** O programa só grava objetos novos, com a data, a hora e um sufixo aleatório no nome.
+- **O roteiro de recuperação roda no CI.** O teste de ponta a ponta de cada major executa o bloco da [recuperação](#recuperar-um-backup) deste README.
+
+## Segurança: credencial mínima e trava do bucket
+
+O contêiner guarda a credencial do bucket, e quem a roubar pode tentar apagar os backups. Duas medidas fecham essa porta: a credencial com a menor permissão que o provedor oferece, e a **trava do bucket**, que impede apagar e sobrescrever objetos durante o prazo da retenção, qualquer que seja a credencial. O Cópia Fiel nunca lê, lista nem apaga o bucket, então funciona com as duas.
+
+| Provedor | Credencial mínima | Trava do bucket |
+| --- | --- | --- |
+| Cloudflare R2 | Token de API do R2 com a permissão Object Read & Write, restrito ao bucket do backup (o R2 não tem um nível só de gravação) | Bucket lock: em **Settings** do bucket, uma regra em **Bucket lock rules** com retenção por idade; ela prevalece sobre as regras de ciclo de vida |
+| Backblaze B2 | Application key restrita ao bucket, com acesso Write Only (`writeFiles`) e a opção de listar o nome dos buckets, que o B2 pede para a API S3 | Object Lock com retenção padrão no bucket; para a retenção padrão, ligue o Object Lock ao criar o bucket |
+| AWS S3 | Usuário IAM só com `s3:PutObject` em `arn:aws:s3:::<bucket>/*` | Object Lock com retenção padrão, que exige o versionamento do bucket; o modo governance já barra a credencial do backup, e o compliance não cede nem à conta raiz |
+
+Combine a trava com uma regra de ciclo de vida que apague os objetos depois do prazo: a trava impede que alguém apague antes, e a regra mantém o custo sob controle. O Cópia Fiel não apaga backups antigos.
+
+## Início rápido
+
+1. **Gere o par de chaves do age** na máquina de quem vai recuperar, e guarde a chave privada fora do servidor (num gerenciador de senhas e numa cópia offline). O comando mostra a chave pública, `age1...`:
+
+   ```bash
+   age-keygen -o copiafiel.key
+   ```
+
+2. **Crie o bucket, a trava e a credencial** do seu provedor, pela [tabela acima](#segurança-credencial-mínima-e-trava-do-bucket).
+
+3. **Construa a imagem da major do seu banco.** A major é o primeiro número do `SHOW server_version;` (16, 17, 18 ou 19):
+
+   ```bash
+   git clone https://github.com/ryanvmorais/copiafiel.git
+   cd copiafiel
+   docker build -f docker/pg17/Dockerfile -t copiafiel:pg17 .
+   ```
+
+4. **Preencha as variáveis** a partir do [.env.example](.env.example), que traz as oito, com valores de exemplo:
+
+   ```bash
+   cp .env.example .env
+   ```
+
+5. **Rode uma vez e confira o log.** A execução termina com `[resumo] backup concluído` e o código 0, e o objeto aparece no bucket:
+
+   ```bash
+   docker run --rm --env-file .env copiafiel:pg17
+   ```
+
+6. **Agende.** No Railway, crie um serviço a partir do seu fork deste repositório, defina a variável `RAILWAY_DOCKERFILE_PATH=docker/pg17/Dockerfile` e as variáveis do backup (a URL do banco por referência, `DATABASE_URL=${{Postgres.DATABASE_URL}}`), e escreva a agenda em **Settings**, no **Cron Schedule**, em UTC: `0 3 * * *` roda todo dia às 3h. Se uma execução ainda estiver rodando na hora da seguinte, o Railway pula a seguinte. Em outro agendador, rode a imagem do passo 5 com as mesmas variáveis.
+
+## Referência
+
+### Variáveis de ambiente
+
+A configuração vem só de variáveis de ambiente, nunca de argumentos, para a senha não aparecer na lista de processos nem no histórico do agendador. Uma variável obrigatória ausente faz a execução falhar antes de conectar ao banco, com o nome dela, nunca o valor.
+
+| Variável | Obrigatória | O que traz |
+| --- | --- | --- |
+| `DATABASE_URL` | sim | A URL do banco de origem, como `postgresql://usuario:senha@host:5432/banco?sslmode=require` |
+| `AGE_RECIPIENTS` | sim | Uma ou mais chaves públicas do age, `age1...`, separadas por espaço, vírgula ou quebra de linha |
+| `S3_ENDPOINT` | sim | O endpoint S3: `https://<conta>.r2.cloudflarestorage.com` (R2), `https://s3.<região>.backblazeb2.com` (B2), `https://s3.<região>.amazonaws.com` (AWS) |
+| `S3_BUCKET` | sim | O nome do bucket |
+| `S3_ACCESS_KEY_ID` | sim | A chave de acesso da credencial |
+| `S3_SECRET_ACCESS_KEY` | sim | A chave secreta da credencial |
+| `S3_PREFIX` | não | Uma pasta no bucket, terminada em `/`, como `producao/`; entra no nome como veio, e vazio por padrão |
+| `S3_REGION` | não | A região do bucket; `auto` por padrão, o valor do R2. O B2 e a AWS pedem a região real |
+
+Uma segunda chave pública em `AGE_RECIPIENTS`, com a privada guardada offline, protege contra a perda da primeira: o arquivo abre com qualquer uma delas. A `DATABASE_URL` aceita os parâmetros de conexão da libpq, como `sslmode`, `sslrootcert` e `connect_timeout`; um parâmetro desconhecido faz a execução falhar, em vez de mudar a conexão sem aviso.
+
+### Nome do objeto
+
+```text
+<S3_PREFIX><banco>/<AAAA-MM-DDTHH-MM-SSZ>-<6 hex>.pg<NN>.dump.age
+producao/railway/2026-12-15T03-00-07Z-4f1a9c.pg17.dump.age
+```
+
+A data e a hora são em UTC, e os seis caracteres hexadecimais aleatórios fazem duas execuções no mesmo segundo gerarem nomes diferentes. No nome do banco, cada caractere fora de `A-Z`, `a-z`, `0-9`, `_`, `.` e `-` vira `_`: o banco `vendas çã` fica na pasta `vendas___`.
+
+### Códigos de saída
+
+| Código | Quando |
+| --- | --- |
+| 0 | O dump, a prova, a cifra e o envio deram certo |
+| 1 | Falhou sem enviar arquivo: configuração, major, dump, cifra, envio ou interrupção |
+| 2 | Uso errado da linha de comando, inclusive sem subcomando |
+| 3 | O arquivo cifrado foi enviado, mas a prova de restauração falhou |
+
+O log diz em que etapa a execução falhou e se algum arquivo chegou ao bucket.
+
+### Espaço em disco e tempo
+
+O dump em claro não toca o disco: ele passa por pipe ao `age` e à restauração. O que ocupa espaço, no diretório temporário (o do `TMPDIR`, por padrão `/tmp`), é o arquivo cifrado, do tamanho do dump, que o formato custom já comprime, e o diretório de dados do Postgres temporário, que ocupa perto do tamanho do banco restaurado. Para estimar, rode na origem:
+
+```sql
+SELECT pg_size_pretty(pg_database_size(current_database()));
+```
+
+e deixe livre ao menos o dobro desse valor, mais 1 GB para o WAL do Postgres temporário. Sem espaço, a prova falha, e a execução sai com o código 3 se o arquivo cifrado chegou ao bucket, ou com o 1 se não chegou. No Railway, o disco efêmero de um serviço vai até 100 GB.
+
+A prova restaura o banco inteiro a cada execução, e o dump anda no passo da restauração; a contagem lê cada tabela da origem uma vez. Agende fora do horário de pico.
+
+### Extensões
+
+A imagem traz as extensões do pacote oficial do PostgreSQL (o contrib), como `pg_trgm`, `pgcrypto`, `hstore`, `citext`, `uuid-ossp` e `postgres_fdw`. Um banco que usa uma extensão de fora, como PostGIS ou pgvector, faz a prova falhar com o código 3, e o log nomeia o erro do `pg_restore`; o arquivo cifrado chega ao bucket mesmo assim.
 
 ## Recuperar um backup
 
@@ -36,6 +173,17 @@ age --decrypt --identity "$AGE_IDENTITY" backup.dump.age |
 
 O arquivo baixado continua cifrado, e o dump decifrado passa do `age` ao `pg_restore` por pipe, sem tocar o disco. O CI roda este mesmo bloco, lido deste README, a cada mudança: o teste de ponta a ponta restaura o backup que a imagem acabou de fazer e compara as contagens de linhas e os textos com os da origem.
 
+## Escopo e limitações
+
+O Cópia Fiel faz uma coisa: o dump lógico de um banco, provado e cifrado. Para cada limite, o que fazer.
+
+- **Os papéis e as permissões globais do servidor não entram.** O dump tem o banco da URL inteiro, todos os schemas, mas não os papéis, que exigem um superusuário que os bancos gerenciados não costumam dar; a prova restaura sem donos nem permissões. _No lugar:_ guarde a criação dos papéis num script versionado do seu projeto.
+- **Uma imagem por major.** O `pg_dump` da imagem só faz backup de um servidor da mesma major. _No lugar:_ ao subir a major do banco, troque a imagem do serviço.
+- **Só `linux/amd64`.** O `age` e o `rclone` instalados são dessa arquitetura. _No lugar:_ num Mac com Apple Silicon, construa com `docker build --platform linux/amd64`.
+- **Nada de recuperação a um instante qualquer.** É um dump por execução, sem arquivamento de WAL (PITR). _No lugar:_ agende com a frequência da perda que você aceita, ou use o PITR do provedor do banco.
+- **Sem retenção nem notificação próprias.** _No lugar:_ a regra de ciclo de vida do bucket apaga os antigos, e o agendador mostra a execução que falhou.
+- **Os provedores não são testados no CI.** O teste de ponta a ponta envia para um S3 local (versitygw), e as credenciais e as travas da tabela seguem a documentação oficial de cada provedor. _No lugar:_ rode o passo 5 do início rápido e a [recuperação](#recuperar-um-backup) uma vez contra o seu bucket.
+
 ## Desenvolvimento
 
 O projeto usa Python 3.13 ou mais novo e o [uv](https://docs.astral.sh/uv/), sem dependência de runtime. O portão de qualidade roda antes de cada commit por um hook versionado:
@@ -58,6 +206,12 @@ uv run mypy
 
 # Rode os testes com cobertura
 uv run pytest --cov
+
+# Construa a imagem de uma major (16 a 19)
+docker build -f docker/pg17/Dockerfile -t copiafiel:pg17 .
+
+# Rode o teste de ponta a ponta dessa imagem (precisa do Docker)
+COPIAFIEL_PONTA_A_PONTA=1 COPIAFIEL_MAJOR=17 uv run pytest tests/ponta_a_ponta
 ```
 
 Cada tecnologia da stack, e o motivo da escolha, está em [docs/stack.md](docs/stack.md). O que não é trivial é especificado em [specs/](specs/) antes de ser construído. O código e a documentação são em português.

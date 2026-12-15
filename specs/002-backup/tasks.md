@@ -1,6 +1,6 @@
 ---
 feature: Backup cifrado com a restauração provada a cada execução
-status: em andamento
+status: concluído
 date: 2026-12-15
 related:
   - 002-backup/requirements.md
@@ -80,9 +80,9 @@ Bloqueada por: Etapa 3.
 
 Entrega de ponta a ponta: quem chega ao repositório configura o backup só pelo README, com a credencial mínima e a trava do bucket do seu provedor.
 
-- [ ] `README.md` e `README.en.md`: o que o backup faz, as variáveis (tabela), a credencial mínima e a trava do bucket por provedor (R2, B2, AWS), o espaço temporário em função do tamanho do banco, os códigos de saída, as extensões que a imagem traz e o limite dos globais. — RF-07, RF-11, RNF-05, ADR-8
-- [ ] `.env.example`: as oito variáveis com valores de exemplo que não funcionam. — RF-02
-- [ ] `tests/test_readmes.py`: as tabelas com o mesmo número de linhas nos dois idiomas, com controle positivo (há tabelas). — RF-13
-- [ ] `CLAUDE.md`, `docs/stack.md` e `SECURITY.md`: o backup, a imagem por major, as ferramentas e os itens do "Não regredir" sobre cifra, segredos e chave privada. — RNF-01
-- [ ] `specs/README.md` e os três arquivos desta spec com `status: concluído`, e o `## Desvios` e as `## Notas de implementação` do `design.md` se houver o que pôr. — 
-- [ ] Portão de qualidade. — 
+- [x] `README.md` e `README.en.md`: o que o backup faz, as variáveis (tabela), a credencial mínima e a trava do bucket por provedor (R2, B2, AWS), o espaço temporário em função do tamanho do banco, os códigos de saída, as extensões que a imagem traz e o limite dos globais. — RF-07, RF-11, RNF-05, ADR-8
+- [x] `.env.example`: as oito variáveis com valores de exemplo que não funcionam. — RF-02
+- [x] `tests/test_readmes.py`: as tabelas com o mesmo número de linhas nos dois idiomas, com controle positivo (há tabelas). — RF-13
+- [x] `CLAUDE.md`, `docs/stack.md` e `SECURITY.md`: o backup, a imagem por major, as ferramentas e os itens do "Não regredir" sobre cifra, segredos e chave privada. — RNF-01
+- [x] `specs/README.md` e os três arquivos desta spec com `status: concluído`, e o `## Desvios` e as `## Notas de implementação` do `design.md` se houver o que pôr. — 
+- [x] Portão de qualidade. — 228 passed, 3 skipped (o 0700, só em POSIX, e os 2 do ponta a ponta); ruff, ruff format e mypy verdes; zizmor sem achados

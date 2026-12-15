@@ -30,6 +30,7 @@ O Cópia Fiel lida com o que há de mais sensível num projeto: a URL de conexã
 - um dump, ou parte dele, que chegue ao armazenamento sem cifra, ou que fique em claro no contêiner depois da execução;
 - uma senha ou chave de acesso que apareça no log, numa mensagem de erro ou num arquivo;
 - um caminho em que a chave privada do age passe a ser necessária no contêiner;
+- uma execução que apague ou sobrescreva um objeto que já estava no bucket;
 - um workflow que dê a um pull request vindo de fork acesso a segredo ou a uma permissão de escrita;
 - uma Action que não esteja fixada por SHA completo;
 - uma dependência ou uma imagem publicada com vulnerabilidade conhecida que a verificação do CI deixe passar.
