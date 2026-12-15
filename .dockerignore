@@ -1,0 +1,16 @@
+# O contexto da construção é a raiz do repositório, e as imagens só copiam o pacote e o script de
+# instalação: o resto nem chega ao builder.
+
+# --- 1. TUDO, POR PADRÃO ---
+# Fora: .git, .venv, testes, dumps e um .env esquecido na raiz.
+*
+
+# --- 2. O QUE AS IMAGENS COPIAM ---
+# O pacote, que roda sem ser instalado.
+!copiafiel/
+# O script comum dos quatro Dockerfiles; os próprios Dockerfiles não entram no contexto.
+!docker/instalar.sh
+
+# --- 3. BYTECODE ---
+# Gerado na máquina de quem constrói; o python3 da imagem gera o próprio.
+**/__pycache__

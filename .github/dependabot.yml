@@ -53,3 +53,106 @@ updates:
         update-types:
           - "minor"
           - "patch"
+
+  # Imagem oficial do PostgreSQL de cada docker/pgNN/Dockerfile, fixada por digest: um bloco por
+  # pasta, para cada major ganhar o próprio PR. A major nunca sobe aqui (a pasta pg17 fica na 17):
+  # uma major nova é uma pasta nova.
+  # A imagem da major 16.
+  - package-ecosystem: "docker"
+    directory: "/docker/pg16"
+    schedule:
+      interval: "weekly"
+      day: "sunday"
+      time: "09:00"
+      timezone: "America/Sao_Paulo"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(docker)"
+    labels:
+      - "dependencies"
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: "postgres"
+        update-types:
+          - "version-update:semver-major"
+    groups:
+      docker-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  # A imagem da major 17.
+  - package-ecosystem: "docker"
+    directory: "/docker/pg17"
+    schedule:
+      interval: "weekly"
+      day: "sunday"
+      time: "09:00"
+      timezone: "America/Sao_Paulo"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(docker)"
+    labels:
+      - "dependencies"
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: "postgres"
+        update-types:
+          - "version-update:semver-major"
+    groups:
+      docker-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  # A imagem da major 18.
+  - package-ecosystem: "docker"
+    directory: "/docker/pg18"
+    schedule:
+      interval: "weekly"
+      day: "sunday"
+      time: "09:00"
+      timezone: "America/Sao_Paulo"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(docker)"
+    labels:
+      - "dependencies"
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: "postgres"
+        update-types:
+          - "version-update:semver-major"
+    groups:
+      docker-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  # A imagem da major 19.
+  - package-ecosystem: "docker"
+    directory: "/docker/pg19"
+    schedule:
+      interval: "weekly"
+      day: "sunday"
+      time: "09:00"
+      timezone: "America/Sao_Paulo"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(docker)"
+    labels:
+      - "dependencies"
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: "postgres"
+        update-types:
+          - "version-update:semver-major"
+    groups:
+      docker-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"
