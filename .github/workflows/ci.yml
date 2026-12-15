@@ -113,8 +113,8 @@ jobs:
         run: uv run --no-project scripts/auditoria_severidade.py auditoria.json
 
   # Sem `name:`: os checks se chamam "imagem / Ponta a ponta (pgNN)", o id deste job e o nome do
-  # job do imagem.yml. O artefato de um pull request só serve para conferência e fica 1 dia. O `$/` lê o
-  # workflow do próprio repositório no commit em execução, sem depender do que há no disco.
+  # job do imagem.yml. O artefato de um pull request só serve para conferência e fica 1 dia. O
+  # `$/` lê o workflow do próprio repositório no commit em execução, sem depender do disco.
   imagem:
     uses: $/.github/workflows/imagem.yml
     with:
