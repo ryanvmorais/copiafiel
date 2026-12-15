@@ -1,15 +1,18 @@
 """
 Testes dos passos da publicação das imagens (``scripts/publicacao.py``).
 
-A promessa desta parte: os rótulos ``org.opencontainers.image.*`` saem do ``pyproject.toml`` com a
-revisão e a major pedidas, e o digest lido de um arquivo OCI é o do único manifesto de imagem
-``linux/amd64``; um índice com mais de um manifesto é recusado, nunca resolvido escolhendo um. O
-``enviar`` lê as tags ``X.Y.Z-pgNN`` de todas as majors antes de enviar qualquer uma, nunca muda
-uma tag já publicada e confere cada envio; o ``mover`` só move as ``pgNN`` com as quatro tags da
-versão no registro.
+A promessa desta parte: o ``conferir`` só deixa publicar a tag ``vX.Y.Z`` de um commit da
+``main``, com a mesma versão no ``pyproject.toml`` e no ``copiafiel/__init__.py``, e recusa o
+resto antes de qualquer outra leitura. Os rótulos ``org.opencontainers.image.*`` saem do
+``pyproject.toml`` com a revisão e a major pedidas, e o digest lido de um arquivo OCI é o do
+único manifesto de imagem ``linux/amd64``; um índice com mais de um manifesto é recusado, nunca
+resolvido escolhendo um. O ``enviar`` lê as tags ``X.Y.Z-pgNN`` de todas as majors antes de
+enviar qualquer uma, nunca muda uma tag já publicada e confere cada envio; o ``mover`` só move as
+``pgNN`` com as quatro tags da versão no registro.
 Isolamento: os arquivos OCI são montados com o ``tarfile`` em ``tmp_path``, e o ``pyproject.toml``
-dos casos de erro também; o ``skopeo`` e o registro são um falso que guarda as tags e registra as
-chamadas. Só a execução padrão roda um processo, o próprio Python; nada fala com a rede.
+e o ``copiafiel/__init__.py`` dos casos de erro também; o ``git``, o ``skopeo`` e o registro são
+falsos que registram as chamadas. Só a execução padrão roda um processo, o próprio Python; nada
+fala com a rede.
 """
 
 from __future__ import annotations
@@ -25,7 +28,8 @@ from typing import Any
 
 import pytest
 
-from publicacao import RAIZ, Resultado, executar_processo, main
+from copiafiel import __version__
+from publicacao import RAIZ, Resultado, executar_processo, main, versao_do_pacote
 
 # ---------------------------------------------------------------------------
 # Constantes
@@ -300,6 +304,204 @@ def test_arquivo_sem_o_index_json_ou_que_nao_e_tar_e_recusado(
     assert "não deu para ler o arquivo OCI" in capsys.readouterr().err
     assert main(["digest", "--arquivo", str(tmp_path / "ausente.tar")]) == 1
     assert "não deu para ler o arquivo OCI" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------------------
+# conferir
+# ---------------------------------------------------------------------------
+
+# A versão da tag dos testes e a ref que a publica.
+_VERSAO_DA_TAG = "1.0.0"
+_REF = f"refs/tags/v{_VERSAO_DA_TAG}"
+
+
+class _GitFalso:
+    """
+    Faz o papel do ``git``: responde com um código fixo e registra cada chamada.
+
+    Attributes:
+        resultado (Resultado): A resposta de toda chamada.
+        chamadas (list[list[str]]): Os argumentos de cada chamada, em ordem.
+    """
+
+    def __init__(self, codigo: int = 0, erro: str = "") -> None:
+        self.resultado = Resultado(codigo, "", erro)
+        self.chamadas: list[list[str]] = []
+
+    def __call__(self, argumentos: Sequence[str]) -> Resultado:
+        self.chamadas.append(list(argumentos))
+        return self.resultado
+
+
+def _repositorio(
+    tmp_path: Path, projeto: str = _VERSAO_DA_TAG, pacote: str = _VERSAO_DA_TAG
+) -> Path:
+    """
+    Monta uma raiz com a versão no ``pyproject.toml`` e no ``copiafiel/__init__.py``.
+
+    Args:
+        tmp_path (Path): A pasta temporária do teste.
+        projeto (str): A versão do ``pyproject.toml``.
+        pacote (str): A versão do ``copiafiel/__init__.py``.
+
+    Returns:
+        Path: A raiz.
+    """
+    raiz = tmp_path / "repo"
+    (raiz / "copiafiel").mkdir(parents=True)
+    (raiz / "pyproject.toml").write_text(f'[project]\nversion = "{projeto}"\n', encoding="utf-8")
+    (raiz / "copiafiel" / "__init__.py").write_text(
+        f'"""Pacote."""\n\n__version__ = "{pacote}"\n', encoding="utf-8"
+    )
+    return raiz
+
+
+def _conferir(raiz: Path, git: _GitFalso, ref: str = _REF) -> int:
+    """
+    Roda o ``conferir`` com o ``git`` falso.
+
+    Args:
+        raiz (Path): A raiz do repositório.
+        git (_GitFalso): O ``git`` falso.
+        ref (str): A ref do evento.
+
+    Returns:
+        int: O código de saída.
+    """
+    return main(["conferir", "--ref", ref], raiz=raiz, executar=git)
+
+
+def test_a_tag_de_versao_de_um_commit_da_main_publica(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    raiz = _repositorio(tmp_path)
+    git = _GitFalso()
+
+    assert _conferir(raiz, git) == 0
+
+    assert capsys.readouterr().out == f"{_VERSAO_DA_TAG}\n"
+    # O commit do HEAD, o da tag no checkout, contra a main que o checkout trouxe.
+    assert git.chamadas == [
+        ["git", "-C", str(raiz), "merge-base", "--is-ancestor", "HEAD", "refs/remotes/origin/main"]
+    ]
+
+
+def test_a_versao_do_pacote_e_lida_sem_importar_o_pacote() -> None:
+    # O __init__.py real, lido como texto: a mesma versão que o pacote importado expõe.
+    assert versao_do_pacote(RAIZ) == __version__
+
+
+@pytest.mark.parametrize(
+    "ref",
+    [
+        "refs/tags/v1.0",
+        "refs/tags/v1.0.0-rc.1",
+        "refs/tags/teste",
+        "refs/heads/main",
+        "refs/tags/1.0.0",
+        "refs/tags/v01.0.0",
+        "refs/tags/v1.0.0.1",
+    ],
+    ids=["curta", "pre-versao", "teste", "branch", "sem-v", "zero-a-esquerda", "quatro-numeros"],
+)
+def test_a_ref_fora_do_formato_e_recusada_antes_de_tudo(
+    ref: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # O controle positivo é a v1.0.0 do teste acima, na mesma raiz e com o mesmo git.
+    git = _GitFalso()
+
+    assert _conferir(_repositorio(tmp_path), git, ref) == 1
+
+    assert git.chamadas == []
+    erro = capsys.readouterr().err
+    assert f"a ref {ref!r} não é uma tag de versão vX.Y.Z" in erro
+
+
+@pytest.mark.parametrize(
+    ("projeto", "pacote", "divergente"),
+    [
+        ("1.0.1", _VERSAO_DA_TAG, "o pyproject.toml tem '1.0.1'"),
+        (_VERSAO_DA_TAG, "1.0.0.dev0", "o copiafiel/__init__.py tem '1.0.0.dev0'"),
+    ],
+    ids=["pyproject", "pacote"],
+)
+def test_a_versao_divergente_e_recusada_nomeando_as_duas(
+    projeto: str,
+    pacote: str,
+    divergente: str,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    git = _GitFalso()
+
+    assert _conferir(_repositorio(tmp_path, projeto, pacote), git) == 1
+
+    assert git.chamadas == []
+    erro = capsys.readouterr().err
+    assert f"a tag v{_VERSAO_DA_TAG} publica a versão {_VERSAO_DA_TAG}, mas {divergente}" in erro
+    assert " e o " not in erro
+
+
+def test_as_duas_versoes_divergentes_sao_nomeadas_juntas(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    raiz = _repositorio(tmp_path, "1.0.1", "1.0.2")
+
+    assert _conferir(raiz, _GitFalso()) == 1
+
+    assert (
+        "mas o pyproject.toml tem '1.0.1' e o copiafiel/__init__.py tem '1.0.2'"
+        in capsys.readouterr().err
+    )
+
+
+@pytest.mark.parametrize(
+    ("conteudo", "mensagem"),
+    [
+        ("VERSAO = '1.0.0'\n", "não atribui um texto ao __version__"),
+        ("__version__ = 100\n", "não atribui um texto ao __version__"),
+        ("def (\n", "não deu para ler o copiafiel/__init__.py"),
+    ],
+    ids=["sem-version", "nao-e-texto", "nao-e-python"],
+)
+def test_o_pacote_sem_a_versao_legivel_e_recusado(
+    conteudo: str, mensagem: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    raiz = _repositorio(tmp_path)
+    (raiz / "copiafiel" / "__init__.py").write_text(conteudo, encoding="utf-8")
+    git = _GitFalso()
+
+    assert _conferir(raiz, git) == 1
+
+    assert git.chamadas == []
+    assert mensagem in capsys.readouterr().err
+
+
+def test_o_commit_fora_da_main_e_recusado(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # O código 1 do `git merge-base --is-ancestor`: o commit não é ancestral da main.
+    git = _GitFalso(1)
+
+    assert _conferir(_repositorio(tmp_path), git) == 1
+
+    assert len(git.chamadas) == 1
+    erro = capsys.readouterr().err
+    assert f"o commit da tag v{_VERSAO_DA_TAG} não está na main" in erro
+    assert "só um commit da main é publicado" in erro
+
+
+def test_o_git_que_falha_faz_a_conferencia_falhar_com_o_erro_dele(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Sem o histórico da main no checkout, o git sai com 128: não é "fora da main", é erro.
+    git = _GitFalso(128, "fatal: Not a valid object name refs/remotes/origin/main\n")
+
+    assert _conferir(_repositorio(tmp_path), git) == 1
+
+    erro = capsys.readouterr().err
+    assert f"não deu para conferir se o commit da tag v{_VERSAO_DA_TAG} está na main" in erro
+    assert "fatal: Not a valid object name" in erro
 
 
 # ---------------------------------------------------------------------------

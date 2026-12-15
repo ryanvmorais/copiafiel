@@ -8,7 +8,10 @@ desconhecida; e um run só é cancelado por outro do mesmo pull request, para ne
 ``main`` ficar sem conferência. E as da imagem: o ``imagem.yml`` só lê, constrói o arquivo OCI uma
 vez, sem as atestações do ``buildx``, e o Trivy varre e descreve esse arquivo, não outra imagem. E
 as do ensaio: ele só lê, só roda com as quatro majors verdes, usa um registro fixado por digest e
-envia, retoma e move só pelo ``scripts/publicacao.py``.
+envia, retoma e move só pelo ``scripts/publicacao.py``. E as da publicação: só uma tag ``v*.*.*``
+a dispara, a tag é conferida antes da construção, a escrita no registro e a atestação existem só
+no job ``publicar``, as oito atestações vêm entre o envio e o movimento das ``pgNN``, e nenhum
+workflow usa segredo cadastrado.
 Isolamento: os workflows são lidos como texto (sem biblioteca de YAML); nada é executado nem fala
 com a rede.
 """
@@ -102,7 +105,8 @@ def _permissoes(workflow: Path) -> dict[str, set[str]]:
             bloco = permissoes.setdefault("(topo)" if recuo == 0 else job, set())
             limite = recuo
         elif bloco is not None and recuo > limite:
-            bloco.add(linha.strip())
+            # O comentário no fim da linha explica a permissão; não faz parte dela.
+            bloco.add(linha.split(" #", 1)[0].strip())
         else:
             bloco = None
     return permissoes
@@ -124,6 +128,48 @@ def _comandos(workflow: Path, comando: str) -> list[str]:
     texto = re.sub(r" \\\n\s+", " ", workflow.read_text(encoding="utf-8"))
     linhas = (linha.strip().removeprefix("run: ") for linha in texto.splitlines())
     return [linha for linha in linhas if linha.startswith(comando)]
+
+
+def _job(workflow: Path, job: str) -> list[str]:
+    """
+    Separa as linhas de um job, da chave dele até a do job seguinte.
+
+    Args:
+        workflow (Path): O arquivo.
+        job (str): O id do job.
+
+    Returns:
+        list[str]: As linhas do job, com o recuo, sem a chave.
+    """
+    linhas = _linhas(workflow)
+    inicio = linhas.index(f"  {job}:") + 1
+    fim = next(
+        (i for i in range(inicio, len(linhas)) if re.fullmatch(r"  [\w-]+:", linhas[i])),
+        len(linhas),
+    )
+    return linhas[inicio:fim]
+
+
+def _passos(job: list[str]) -> list[list[str]]:
+    """
+    Separa os passos de um job, na ordem.
+
+    Args:
+        job (list[str]): As linhas do job, como o ``_job`` as devolve.
+
+    Returns:
+        list[list[str]]: As linhas de cada passo, sem o recuo.
+    """
+    passos: list[list[str]] = []
+    em_passos = False
+    for linha in job:
+        em_passos = em_passos or linha == "    steps:"
+        if not em_passos or linha == "    steps:":
+            continue
+        if linha.startswith("      - "):
+            passos.append([])
+        passos[-1].append(linha.strip().removeprefix("- "))
+    return passos
 
 
 def _gatilhos(workflow: Path) -> set[str]:
@@ -255,7 +301,7 @@ def test_o_ensaio_so_le_e_so_roda_depois_das_quatro_majors() -> None:
     ensaio = linhas[linhas.index("  ensaio:") :]
 
     # A igualdade é também o controle positivo: o bloco do job foi achado e lido. O controle de
-    # uma permissão de escrita achada pelo teste vem com o job que publica de verdade.
+    # uma permissão de escrita achada pelo mesmo leitor é o publicar, no teste da publicação.
     assert _permissoes(ci)["ensaio"] == {"contents: read"}
     assert [linha for linha in linhas if re.search(r":\s*write\b", linha)] == []
     assert "    needs: imagem" in ensaio
@@ -308,3 +354,147 @@ def test_nenhum_workflow_envia_imagem_fora_do_script() -> None:
     assert len(leituras) == 1
     assert "| jq" in leituras[0]
     assert diretos == []
+
+
+def test_a_publicacao_so_dispara_por_uma_tag_de_versao() -> None:
+    publicacao = _WORKFLOWS / "publicacao.yml"
+    linhas = _linhas(publicacao)
+    gatilho = linhas[linhas.index("on:") + 1 : linhas.index("permissions:")]
+
+    # Sem branch, pull request, execução à mão nem chamada de outro workflow.
+    assert _gatilhos(publicacao) == {"push"}
+    assert gatilho == ["  push:", '    tags: ["v*.*.*"]']
+    # Uma publicação por vez, e nenhuma cancelada no meio.
+    inicio = linhas.index("concurrency:")
+    assert [x.strip() for x in linhas[inicio + 1 : inicio + 3]] == [
+        "group: ${{ github.workflow }}",
+        "cancel-in-progress: false",
+    ]
+
+
+def test_a_publicacao_confere_a_tag_antes_de_construir() -> None:
+    publicacao = _WORKFLOWS / "publicacao.yml"
+    conferir = _job(publicacao, "conferir")
+    imagem = [x.strip() for x in _job(publicacao, "imagem")]
+
+    # O conferir recebe a ref do evento e o histórico que traz a origin/main.
+    assert "fetch-depth: 0" in [x.strip() for x in conferir]
+    assert _comandos(publicacao, "uv run --no-project scripts/publicacao.py conferir") == [
+        'uv run --no-project scripts/publicacao.py conferir --ref "$REF"'
+    ]
+    assert "REF: ${{ github.ref }}" in [x.strip() for x in conferir]
+    # A construção só roda depois dele, e o artefato fica para uma retomada.
+    assert imagem == [
+        "needs: conferir",
+        "uses: $/.github/workflows/imagem.yml",
+        "with:",
+        "retencao: 7",
+    ]
+    assert "    needs: imagem" in _job(publicacao, "publicar")
+
+
+def test_a_escrita_so_existe_no_job_que_publica() -> None:
+    # As escritas da publicação: no registro, no Sigstore e nas atestações. O security-events do
+    # CodeQL é de outra coisa e fica de fora.
+    publicacao = {"packages: write", "id-token: write", "attestations: write"}
+    escritas = {
+        (arquivo.name, job): permissoes & publicacao
+        for arquivo in sorted(_WORKFLOWS.glob("*.yml"))
+        for job, permissoes in _permissoes(arquivo).items()
+    }
+
+    # A igualdade é também o controle positivo: as três escritas do publicar foram achadas, e o
+    # conferir e o ensaio, lidos pelo mesmo leitor, não têm nenhuma.
+    assert {chave: p for chave, p in escritas.items() if p} == {
+        ("publicacao.yml", "publicar"): publicacao
+    }
+    assert _permissoes(_WORKFLOWS / "publicacao.yml") == {
+        "(topo)": {"contents: read"},
+        "conferir": {"contents: read"},
+        "publicar": {
+            "contents: read",
+            "packages: write",
+            "id-token: write",
+            "attestations: write",
+        },
+    }
+    assert _permissoes(_WORKFLOWS / "ci.yml")["ensaio"] == {"contents: read"}
+    # Nenhuma escrita fora de um bloco permissions:, como um write-all.
+    soltas = [
+        linha
+        for arquivo in sorted(_WORKFLOWS.glob("*.yml"))
+        for linha in _linhas(arquivo)
+        if re.search(r"\bwrite-all\b", linha)
+    ]
+    assert soltas == []
+
+
+def test_as_oito_atestacoes_vem_entre_o_envio_e_o_mover() -> None:
+    publicacao = _WORKFLOWS / "publicacao.yml"
+    passos = _passos(_job(publicacao, "publicar"))
+    majors = sorted(
+        dockerfile.parent.name.removeprefix("pg")
+        for dockerfile in _WORKFLOWS.parents[1].glob("docker/pg*/Dockerfile")
+    )
+
+    def indice(trecho: str) -> list[int]:
+        return [i for i, passo in enumerate(passos) if any(trecho in x for x in passo)]
+
+    envio = indice("scripts/publicacao.py enviar")
+    atestacoes = indice("uses: actions/attest@")
+    movimento = indice("scripts/publicacao.py mover")
+    # Controle positivo: os três tipos de passo foram achados, um envio e um movimento.
+    assert len(envio) == len(movimento) == 1
+    assert len(atestacoes) == 2 * len(majors) == 8
+    assert envio[0] < min(atestacoes)
+    assert max(atestacoes) < movimento[0]
+    # O envio expõe os digests pelo id que as atestações leem.
+    assert "id: enviar" in passos[envio[0]]
+
+    # Por major, uma proveniência (sem predicado) e um SBOM, os dois no registro.
+    achadas = set()
+    for i in atestacoes:
+        passo = passos[i]
+        digest = next(x for x in passo if x.startswith("subject-digest: "))
+        major = re.fullmatch(r"subject-digest: \$\{\{ steps\.enviar\.outputs\.pg(\d+) \}\}", digest)
+        assert major is not None, passo
+        assert "subject-name: ${{ env.REGISTRO }}" in passo
+        assert "push-to-registry: true" in passo
+        assert not any(x.startswith(("predicate", "subject-path")) for x in passo), passo
+        sbom = f"sbom-path: artefatos/sbom-pg{major[1]}.spdx.json"
+        achadas.add((major[1], "sbom" if sbom in passo else "proveniencia"))
+        assert not any(x.startswith("sbom-path:") and x != sbom for x in passo), passo
+    assert achadas == {(m, tipo) for m in majors for tipo in ("proveniencia", "sbom")}
+
+
+def test_a_publicacao_envia_ao_ghcr_pelo_script_e_com_o_token_do_run() -> None:
+    publicacao = _WORKFLOWS / "publicacao.yml"
+    publicar = [x.strip() for x in _job(publicacao, "publicar")]
+    texto = re.sub(r" \\\n\s+", " ", publicacao.read_text(encoding="utf-8"))
+    chamadas = re.findall(r"uv run --no-project scripts/publicacao\.py (\w+)([^\n)]*)", texto)
+
+    assert "REGISTRO: ghcr.io/ryanvmorais/copiafiel" in publicar
+    assert [subcomando for subcomando, _ in chamadas] == ["conferir", "enviar", "mover"]
+    for subcomando, argumentos in chamadas[1:]:
+        # O GHCR fala HTTPS: o --sem-tls é só do registro local do ensaio.
+        assert '--registro "$REGISTRO"' in argumentos, subcomando
+        assert "--sem-tls" not in argumentos.split(), subcomando
+    assert '--saida "$GITHUB_OUTPUT"' in chamadas[1][1]
+    # O login usa o token do próprio run, pela entrada padrão.
+    assert _comandos(publicacao, "skopeo login") == [
+        'skopeo login ghcr.io --username "$USUARIO" --password-stdin <<< "$TOKEN"'
+    ]
+    assert "TOKEN: ${{ github.token }}" in publicar
+
+
+def test_nenhum_workflow_usa_segredo_cadastrado() -> None:
+    arquivos = sorted(_WORKFLOWS.glob("*.yml"))
+    segredos = [
+        (arquivo.name, achado)
+        for arquivo in arquivos
+        for achado in re.findall(r"secrets\.\w+|secrets\[", arquivo.read_text(encoding="utf-8"))
+    ]
+
+    # Controle positivo: o token do run aparece onde é usado, no login do GHCR.
+    assert "${{ github.token }}" in (_WORKFLOWS / "publicacao.yml").read_text(encoding="utf-8")
+    assert segredos == []
