@@ -1,6 +1,6 @@
 ---
 feature: Backup cifrado com a restauração provada a cada execução
-status: aprovado
+status: em andamento
 date: 2026-12-15
 related:
   - 002-backup/requirements.md
@@ -25,13 +25,13 @@ Bloqueada por: nenhuma.
 
 Entrega de ponta a ponta: `copiafiel backup` sem as variáveis sai com falha nomeando cada uma que falta, sem mostrar valor.
 
-- [ ] `copiafiel/processos.py`: abrir processo com lista de argumentos e ambiente dado, ler a saída de erro numa thread, encerrar (`terminate`, depois `kill`) e manter a lista dos vivos; único módulo que importa o `subprocess`. — RNF-01, ADR-1, ADR-11
-- [ ] `tests/falsos.py`: fixture de processos falsos programáveis (saída, saída de erro, código, bytes de entrada recebidos, argumentos e ambiente registrados). — ADR-11
-- [ ] `copiafiel/configuracao.py`: ler as oito variáveis, juntar as ausentes numa mensagem, decompor a `DATABASE_URL` (com a senha decodificada), separar as chaves de `AGE_RECIPIENTS`, deduzir o provedor do endpoint e montar o ambiente de cada processo a partir do ambiente mínimo; `Configuracao.segredos()`. — RF-02, ADR-9
-- [ ] `copiafiel/registro.py`: linhas `[etapa] mensagem`, falha na saída de erro, máscara dos segredos e da senha percent-codificada. — RF-09, RF-10
-- [ ] `copiafiel/__main__.py`: subcomando `backup`; uso e código 2 sem argumento e com subcomando desconhecido. — RF-01, RNF-03
-- [ ] `tests/test_configuracao.py` e `tests/test_comando.py`: cada variável ausente, todas juntas, URL malformada, senha com caracteres codificados, provedor `Cloudflare` e `Other`, ambiente de cada processo sem os segredos que ele não usa (controle positivo: a senha no ambiente da origem); a máscara no log. — RF-01, RF-02, RF-10
-- [ ] Portão de qualidade. — 
+- [x] `copiafiel/processos.py`: abrir processo com lista de argumentos e ambiente dado, ler a saída de erro numa thread, encerrar (`terminate`, depois `kill`) e manter a lista dos vivos; único módulo que importa o `subprocess`. — RNF-01, ADR-1, ADR-11
+- [x] `tests/falsos.py`: fixture de processos falsos programáveis (saída, saída de erro, código, bytes de entrada recebidos, argumentos e ambiente registrados). — ADR-11
+- [x] `copiafiel/configuracao.py`: ler as oito variáveis, juntar as ausentes numa mensagem, decompor a `DATABASE_URL` (com a senha decodificada), separar as chaves de `AGE_RECIPIENTS`, deduzir o provedor do endpoint e montar o ambiente de cada processo a partir do ambiente mínimo; `Configuracao.segredos()`. — RF-02, ADR-9
+- [x] `copiafiel/registro.py`: linhas `[etapa] mensagem`, falha na saída de erro, máscara dos segredos e da senha percent-codificada. — RF-09, RF-10
+- [x] `copiafiel/__main__.py`: subcomando `backup`; uso e código 2 sem argumento e com subcomando desconhecido. — RF-01, RNF-03
+- [x] `tests/test_configuracao.py` e `tests/test_comando.py`: cada variável ausente, todas juntas, URL malformada, senha com caracteres codificados, provedor `Cloudflare` e `Other`, ambiente de cada processo sem os segredos que ele não usa (controle positivo: a senha no ambiente da origem); a máscara no log. — RF-01, RF-02, RF-10
+- [x] Portão de qualidade. — 167 passed; ruff, ruff format e mypy verdes
 
 ## Etapa 1 — Dump cifrado e enviado
 

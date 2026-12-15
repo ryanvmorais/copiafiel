@@ -1,6 +1,6 @@
 ---
 feature: Backup cifrado com a restauração provada a cada execução
-status: aprovado
+status: em andamento
 date: 2026-12-15
 related:
   - 002-backup/requirements.md
@@ -317,3 +317,16 @@ O README traz, na seção "Recuperar um backup", o roteiro que o teste de ponta 
 5. Executa o bloco de recuperação do README contra um `postgres:NN` novo e compara as contagens com a origem.
 
 O mesmo roteiro roda com a origem numa major diferente da imagem, esperando o código 1 e nenhum objeto no bucket. Os contêineres levam um rótulo da execução e saem pelo nome no fim, nunca por limpeza em massa.
+
+## Desvios
+
+1. **Testes fora dos pontos de encaixe (ADR-11).** Além de `main(["backup"])`, a suíte chama direto `configuracao.ler` e os métodos `ambiente_*` (`tests/test_configuracao.py`), o `Registro` (`tests/test_registro.py`) e o `processos` (`tests/test_processos.py`). Pela linha de comando, cada caso (cada variável, cada forma da URL, cada provedor, cada forma do segredo) repetiria o ambiente inteiro; e o `ExecutorDoSistema` é justamente o que os testes da linha de comando trocam, então só se prova de fora dela, com processos reais do próprio Python e um `Popen` falso para o `kill` depois do prazo. Um roteiro comum roda contra o executor real e o falso, para o falso não se afastar do real.
+2. **`Configuracao.ambiente_base` (ADR-9).** O modelo de dados ganha o campo com o `PATH`, o `LANG`, o `TMPDIR` e o `HOME` lidos junto com a configuração: os métodos que montam o ambiente de cada processo não leem o `os.environ`, e o teste passa o ambiente como dicionário.
+3. **Só os parâmetros da URL com variável conhecida da libpq (RF-02, ADR-9).** A `DATABASE_URL` aceita doze parâmetros (`sslmode`, `sslrootcert`, `connect_timeout`, `application_name` e os outros de `PARAMETROS_DA_URL`); qualquer outro, inclusive `password` e `sslpassword`, faz a configuração falhar com a mensagem que nomeia o parâmetro, nunca o valor. Repassado em silêncio, um parâmetro desconhecido mudaria a conexão sem aviso, e os dois de senha poriam um segredo fora da máscara.
+4. **`AGE_RECIPIENTS` só com separadores (RF-02, RF-06).** Um valor como `", ,"` não conta como ausente, mas não traz chave: a configuração falha com "AGE_RECIPIENTS não traz nenhuma chave".
+
+## Notas de implementação
+
+- **Postgres temporário:** o dono é o usuário `copiafiel` (`USUARIO_TEMPORARIO`), e o `PGDATABASE` dele tem o nome do banco da origem.
+- **Processos:** o encerramento espera 5 s entre o pedido de término e o `kill` (o `docker stop` dá 10 s antes do `SIGKILL`), e cada processo guarda as últimas 20 linhas da saída de erro.
+- **Etapa 0:** a suíte foi de 93 para 167 testes, em cerca de 2,5 s; 58 sabotagens, todas vermelhas, e os 74 testes novos vistos falhando.
