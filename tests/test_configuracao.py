@@ -307,7 +307,7 @@ def test_o_ambiente_de_cada_processo_e_exato() -> None:
             **base,
             "PGHOST": "/execucao/socket",
             "PGUSER": "copiafiel",
-            "PGDATABASE": "railway",
+            "PGDATABASE": "prova",
         },
         "age": base,
         "rclone": {

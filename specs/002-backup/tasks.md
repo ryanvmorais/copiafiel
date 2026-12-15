@@ -53,11 +53,11 @@ Bloqueada por: Etapa 1.
 
 Entrega de ponta a ponta: com processos falsos, o dump vai ao mesmo tempo para o `age` e para o `pg_restore` de um Postgres temporário, as contagens são comparadas no snapshot do dump, e a prova que falha envia o arquivo e sai com 3.
 
-- [ ] `copiafiel/origem.py`: sessão `psql` do snapshot (`REPEATABLE READ`, `pg_export_snapshot()`, marcador de fim por `\echo`), `pg_dump --snapshot`, contagem das tabelas comuns e leitura da codificação e do locale na mesma transação. — RF-05, ADR-7
-- [ ] `copiafiel/prova.py`: `initdb` (`trust`), `pg_ctl start` só por socket e sem durabilidade, banco com a codificação e o locale da origem, `pg_restore --exit-on-error --no-owner --no-privileges` pela entrada padrão, contagem e comparação; `pg_ctl stop -m immediate` na limpeza. — RF-05, RF-08, ADR-5
-- [ ] `copiafiel/backup.py`: cópia em blocos de 1 MiB para o `age` e o `pg_restore`; com o `pg_restore` morto, segue só no `age`; contagem dos bytes; código 3; tratador de `SIGTERM` e `SIGINT` que leva ao `finally`. — RF-05, RF-07, RF-08, ADR-6, ADR-10
-- [ ] `tests/test_backup.py`: prova que passa; erro na restauração e contagem divergente (código 3, o `age` recebeu o dump inteiro, o log nomeia o erro ou as tabelas com as duas contagens); `SIGTERM` no meio do dump (código 1, processos encerrados, diretório vazio); o ambiente do Postgres temporário sem segredo. — RF-05, RF-07, RF-08, RF-10, RF-13
-- [ ] Portão de qualidade. — 
+- [x] `copiafiel/origem.py`: sessão `psql` do snapshot (`REPEATABLE READ`, `pg_export_snapshot()`, marcador de fim por `\echo`), `pg_dump --snapshot`, contagem das tabelas comuns e leitura da codificação e do locale na mesma transação. — RF-05, ADR-7
+- [x] `copiafiel/prova.py`: `initdb` (`trust`), `pg_ctl start` só por socket e sem durabilidade, banco com a codificação e o locale da origem, `pg_restore --exit-on-error --no-owner --no-privileges` pela entrada padrão, contagem e comparação; `pg_ctl stop -m immediate` na limpeza. — RF-05, RF-08, ADR-5
+- [x] `copiafiel/backup.py`: cópia em blocos de 1 MiB para o `age` e o `pg_restore`; com o `pg_restore` morto, segue só no `age`; contagem dos bytes; código 3; tratador de `SIGTERM` e `SIGINT` que leva ao `finally`. — RF-05, RF-07, RF-08, ADR-6, ADR-10
+- [x] `tests/test_backup.py`: prova que passa; erro na restauração e contagem divergente (código 3, o `age` recebeu o dump inteiro, o log nomeia o erro ou as tabelas com as duas contagens); `SIGTERM` no meio do dump (código 1, processos encerrados, diretório vazio); o ambiente do Postgres temporário sem segredo. — RF-05, RF-07, RF-08, RF-10, RF-13
+- [x] Portão de qualidade. — 218 passed, 1 skipped (o 0700, só em POSIX); ruff, ruff format e mypy verdes
 
 ## Etapa 3 — Imagens e teste de ponta a ponta
 

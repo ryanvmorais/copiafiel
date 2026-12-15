@@ -2,15 +2,17 @@
 Testes do backup pela linha de comando (``main(["backup"])``), com os processos falsos.
 
 Cada teste define as variáveis por ``monkeypatch``, aponta o diretório temporário do ``tempfile``
-para o ``tmp_path`` e programa as ferramentas: o ``age`` falso grava o arquivo cifrado, e o
-``rclone`` falso olha o disco na hora do envio. Nenhum processo de verdade é criado, e nada toca a
-rede.
+para o ``tmp_path`` e programa as ferramentas: o ``age`` falso grava o arquivo cifrado, o
+``initdb`` e o ``pg_ctl`` falsos criam e apagam os arquivos do Postgres temporário, e o ``rclone``
+falso olha o disco na hora do envio. Nenhum processo de verdade é criado, e nada toca a rede.
 """
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
+import signal
 import stat
 import sys
 import tempfile
@@ -22,7 +24,7 @@ from pathlib import Path
 import pytest
 from falsos import ExecutorFalso, ProcessoFalso, Programa
 
-from copiafiel import envio
+from copiafiel import envio, origem
 from copiafiel.__main__ import main
 
 # ---------------------------------------------------------------------------
@@ -57,19 +59,126 @@ NOME_DO_OBJETO = re.compile(
     r"railway/(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z)-[0-9a-f]{6}\.pg17\.dump\.age"
 )
 
+# O que a sessão do snapshot responde: o identificador, a codificação e o locale da origem.
+SNAPSHOT = "00000003-0000001B-1"
+LOCALE = ("UTF8", "C.UTF-8", "en_US.utf8")
+
+# As linhas de cada tabela da origem, no snapshot do dump: 2 tabelas, 35.767 linhas.
+TABELAS = {("public", "clientes"): 1_200, ("vendas", "pedidos"): 34_567}
+
+MARCADOR = origem.MARCADOR.encode()
+
+
+def contagem(tabelas: dict[tuple[str, str], int]) -> bytes:
+    """
+    As linhas que a consulta da contagem escreve, uma por tabela.
+
+    Args:
+        tabelas (dict[tuple[str, str], int]): as linhas, por ``(schema, tabela)``.
+
+    Returns:
+        bytes: uma linha ``["schema", "tabela", N]`` por tabela.
+    """
+    return b"".join(
+        json.dumps([schema, tabela, linhas]).encode() + b"\n"
+        for (schema, tabela), linhas in tabelas.items()
+    )
+
+
+def sessao(tabelas: dict[tuple[str, str], int] = TABELAS) -> bytes:
+    """
+    A saída inteira da sessão do snapshot: a abertura e, depois do dump, a contagem.
+
+    Args:
+        tabelas (dict[tuple[str, str], int]): a contagem da origem.
+
+    Returns:
+        bytes: as duas respostas, cada uma terminada pelo marcador.
+    """
+    abertura = f"{SNAPSHOT}\n{json.dumps(list(LOCALE))}\n".encode() + MARCADOR + b"\n"
+    return abertura + contagem(tabelas) + MARCADOR + b"\n"
+
 
 @dataclass
-class Envio:
+class Visto:
     """
-    O que o ``rclone`` falso viu no disco, na hora do envio.
+    O que os processos falsos viram no disco.
 
     Attributes:
-        conteudo (bytes | None): o arquivo enviado, ou ``None`` se ele não existia.
-        permissao (int | None): os bits de permissão do diretório do arquivo.
+        conteudo (bytes | None): o arquivo enviado pelo ``rclone``, ou ``None`` se não existia.
+        permissao (int | None): os bits de permissão do diretório do arquivo enviado.
+        configuracao (str | None): o ``postgresql.conf`` do temporário, quando o servidor subiu.
     """
 
     conteudo: bytes | None = None
     permissao: int | None = None
+    configuracao: str | None = None
+
+
+def _opcao(processo: ProcessoFalso, opcao: str) -> Path:
+    """
+    O valor de uma opção na forma ``--opcao=valor``, como caminho.
+
+    Args:
+        processo (ProcessoFalso): o processo.
+        opcao (str): a opção, como ``--pgdata``.
+
+    Returns:
+        Path: o caminho.
+    """
+    (valor,) = [a.removeprefix(f"{opcao}=") for a in processo.argumentos if a.startswith(opcao)]
+    return Path(valor)
+
+
+def initdb_que_cria(processo: ProcessoFalso) -> None:
+    """
+    Cria o diretório de dados com um ``postgresql.conf``, como o ``initdb``.
+
+    Args:
+        processo (ProcessoFalso): o ``initdb``.
+    """
+    dados = _opcao(processo, "--pgdata")
+    dados.mkdir()
+    (dados / "postgresql.conf").write_text("# do initdb\n", encoding="utf-8")
+
+
+def pg_ctl_que_sobe(visto: Visto) -> Callable[[ProcessoFalso], None]:
+    """
+    Monta o efeito do ``pg_ctl start`` falso: anota a configuração e cria o ``postmaster.pid``.
+
+    Args:
+        visto (Visto): onde anotar.
+
+    Returns:
+        Callable[[ProcessoFalso], None]: o efeito.
+    """
+
+    def subir(processo: ProcessoFalso) -> None:
+        dados = _opcao(processo, "--pgdata")
+        visto.configuracao = (dados / "postgresql.conf").read_text(encoding="utf-8")
+        (dados / "postmaster.pid").write_text("4242\n", encoding="utf-8")
+
+    return subir
+
+
+def pg_ctl_que_falha_com_log(processo: ProcessoFalso) -> None:
+    """
+    Grava no log do servidor o motivo de ele não ter subido, como o ``postgres`` faz.
+
+    Args:
+        processo (ProcessoFalso): o ``pg_ctl start``.
+    """
+    _opcao(processo, "--log").write_text("FATAL:  could not create lock file\n", encoding="utf-8")
+
+
+def pg_ctl_que_para(processo: ProcessoFalso) -> None:
+    """
+    Apaga o ``postmaster.pid``, como o servidor que para.
+
+    Args:
+        processo (ProcessoFalso): o ``pg_ctl stop``.
+    """
+    (_opcao(processo, "--pgdata") / "postmaster.pid").unlink()
 
 
 def _caminho_depois(processo: ProcessoFalso, opcao: str) -> Path:
@@ -97,12 +206,12 @@ def age_que_grava(processo: ProcessoFalso) -> None:
     _caminho_depois(processo, "--output").write_bytes(CABECALHO_DO_AGE + processo.recebido)
 
 
-def rclone_que_olha(visto: Envio) -> Callable[[ProcessoFalso], None]:
+def rclone_que_olha(visto: Visto) -> Callable[[ProcessoFalso], None]:
     """
     Monta o efeito do ``rclone`` falso, que anota o arquivo de origem na hora do envio.
 
     Args:
-        visto (Envio): onde anotar.
+        visto (Visto): onde anotar.
 
     Returns:
         Callable[[ProcessoFalso], None]: o efeito.
@@ -125,13 +234,13 @@ class Cenario:
     Attributes:
         executor (ExecutorFalso): os processos falsos.
         temporario (Path): o diretório temporário do ``tempfile``.
-        visto (Envio): o que o ``rclone`` falso viu.
+        visto (Visto): o que os processos falsos viram.
         monkeypatch (pytest.MonkeyPatch): para o teste mudar uma variável.
     """
 
     executor: ExecutorFalso
     temporario: Path
-    visto: Envio
+    visto: Visto
     monkeypatch: pytest.MonkeyPatch
 
     def programar(self, **trocas: Programa) -> None:
@@ -139,21 +248,38 @@ class Cenario:
         Programa as ferramentas do caminho feliz, com as trocas que o teste pedir.
 
         Args:
-            **trocas (Programa): por etapa (``validacao``, ``psql``, ``versao``, ``dump``,
-                ``cifra``, ``rclone``), o programa no lugar do feliz.
+            **trocas (Programa): por etapa (``validacao``, ``psql``, ``versao``, ``sessao``,
+                ``initdb``, ``inicio``, ``criacao``, ``restauracao``, ``dump``, ``cifra``,
+                ``contagem``, ``rclone``, ``parada``), o programa no lugar do feliz.
         """
         felizes = {
             "validacao": Programa(saida=CABECALHO_DO_AGE),
             "psql": Programa(saida=VERSAO_DO_SERVIDOR),
             "versao": Programa(saida=VERSAO_DO_PG_DUMP),
+            "sessao": Programa(saida=sessao()),
+            "initdb": Programa(ao_terminar=initdb_que_cria),
+            "inicio": Programa(ao_terminar=pg_ctl_que_sobe(self.visto)),
+            "criacao": Programa(),
+            "restauracao": Programa(),
             "dump": Programa(saida=DUMP),
             "cifra": Programa(ao_terminar=age_que_grava),
+            "contagem": Programa(saida=contagem(TABELAS)),
             "rclone": Programa(ao_terminar=rclone_que_olha(self.visto)),
+            "parada": Programa(ao_terminar=pg_ctl_que_para),
         }
         programas = {**felizes, **trocas}
         self.executor.programar("age", programas["validacao"], programas["cifra"])
-        self.executor.programar("psql", programas["psql"])
+        self.executor.programar(
+            "psql",
+            programas["psql"],
+            programas["sessao"],
+            programas["criacao"],
+            programas["contagem"],
+        )
         self.executor.programar("pg_dump", programas["versao"], programas["dump"])
+        self.executor.programar("initdb", programas["initdb"])
+        self.executor.programar("pg_ctl", programas["inicio"], programas["parada"])
+        self.executor.programar("pg_restore", programas["restauracao"])
         self.executor.programar("rclone", programas["rclone"])
 
 
@@ -179,7 +305,7 @@ def cenario(
     temporario = tmp_path / "tmp"
     temporario.mkdir()
     monkeypatch.setattr(tempfile, "tempdir", str(temporario))
-    return Cenario(executor_falso, temporario, Envio(), monkeypatch)
+    return Cenario(executor_falso, temporario, Visto(), monkeypatch)
 
 
 def _rclone(cenario: Cenario) -> ProcessoFalso:
@@ -210,6 +336,20 @@ def _cifra(cenario: Cenario) -> ProcessoFalso:
     return cifra
 
 
+def _restauracao(cenario: Cenario) -> ProcessoFalso:
+    """
+    O único ``pg_restore`` aberto.
+
+    Args:
+        cenario (Cenario): o ambiente.
+
+    Returns:
+        ProcessoFalso: o processo.
+    """
+    (restauracao,) = cenario.executor.de("pg_restore")
+    return restauracao
+
+
 # ---------------------------------------------------------------------------
 # Caminho feliz
 # ---------------------------------------------------------------------------
@@ -224,15 +364,23 @@ def test_o_backup_confere_faz_o_dump_cifra_envia_e_sai_com_0(
     assert main(["backup"]) == 0
     depois = datetime.now(UTC)
 
-    # A ordem: as chaves antes de conectar, a major antes do dump, o envio no fim.
+    # A ordem: as chaves antes de conectar, a major antes do snapshot, o temporário e o
+    # ``pg_restore`` prontos antes do dump, a contagem depois dele, o envio e a parada no fim.
     abertos = [p.argumentos[:2] for p in cenario.executor.abertos]
     assert abertos == [
         ("age", "--encrypt"),
         ("psql", "--no-psqlrc"),
         ("pg_dump", "--version"),
+        ("psql", "--no-psqlrc"),
+        ("initdb", abertos[4][1]),
+        ("pg_ctl", "start"),
+        ("psql", "--no-psqlrc"),
+        ("pg_restore", "--exit-on-error"),
         ("pg_dump", "--format=custom"),
         ("age", "--encrypt"),
+        ("psql", "--no-psqlrc"),
         ("rclone", "copyto"),
+        ("pg_ctl", "stop"),
     ]
     assert _cifra(cenario).recebido == DUMP
     assert _cifra(cenario).argumentos[:4] == ("age", "--encrypt", "--recipient", "age1primeira")
@@ -253,9 +401,10 @@ def test_o_backup_confere_faz_o_dump_cifra_envia_e_sai_com_0(
     linhas = capturado.out.splitlines()
     assert linhas[0] == "[origem] servidor 17.6, imagem pg17, banco railway"
     assert re.fullmatch(r"\[dump\] 2\.304\.005 bytes em \d+ s", linhas[1])
-    assert linhas[2] == f"[envio] {objeto}, " + f"{tamanho:,} bytes".replace(",", ".")
-    assert re.fullmatch(r"\[resumo\] backup concluído em \d+ s", linhas[3])
-    assert len(linhas) == 4
+    assert linhas[2] == "[prova] 2 tabelas, 35.767 linhas, contagens iguais à origem"
+    assert linhas[3] == f"[envio] {objeto}, " + f"{tamanho:,} bytes".replace(",", ".")
+    assert re.fullmatch(r"\[resumo\] backup concluído em \d+ s", linhas[4])
+    assert len(linhas) == 5
 
 
 def test_o_arquivo_cifrado_existe_no_envio_e_nada_sobra_depois(cenario: Cenario) -> None:
@@ -329,6 +478,329 @@ def test_cada_chave_e_validada_sozinha_e_todas_cifram(cenario: Cenario) -> None:
         "--recipient",
         "age1segunda",
     )
+
+
+# ---------------------------------------------------------------------------
+# Prova de restauração
+# ---------------------------------------------------------------------------
+
+
+def test_a_prova_restaura_o_dump_do_snapshot_num_temporario_so_por_socket(
+    cenario: Cenario,
+) -> None:
+    cenario.programar()
+
+    assert main(["backup"]) == 0
+
+    # A sessão abre a transação do snapshot e, depois do dump, conta nela.
+    sessao_do_snapshot = cenario.executor.de("psql")[1]
+    enviado = sessao_do_snapshot.recebido.decode()
+    abertura = enviado.index("BEGIN ISOLATION LEVEL REPEATABLE READ")
+    assert abertura < enviado.index("pg_export_snapshot()") < enviado.index(r"\gexec")
+    (dump,) = [p for p in cenario.executor.de("pg_dump") if "--format=custom" in p.argumentos]
+    assert f"--snapshot={SNAPSHOT}" in dump.argumentos
+    # A sessão fecha antes do envio, sem esperar a limpeza: o snapshot aberto durante o envio
+    # seguraria o vacuum da origem.
+    assert not sessao_do_snapshot.encerrado
+
+    # O ``pg_restore`` recebeu o dump inteiro, no banco da prova, parando no primeiro erro.
+    restauracao = _restauracao(cenario)
+    assert restauracao.recebido == DUMP
+    assert restauracao.argumentos[1:] == (
+        "--exit-on-error",
+        "--no-owner",
+        "--no-privileges",
+        "--dbname=prova",
+    )
+
+    # O temporário nasce com a codificação e o locale da origem, sem porta e sem durabilidade.
+    (initdb,) = cenario.executor.de("initdb")
+    for argumento in (
+        "--auth=trust",
+        "--encoding=UTF8",
+        "--lc-collate=C.UTF-8",
+        "--lc-ctype=en_US.utf8",
+    ):
+        assert argumento in initdb.argumentos
+    criacao = cenario.executor.de("psql")[2]
+    assert criacao.argumentos[-2:] == (
+        "--dbname=postgres",
+        "--command=CREATE DATABASE prova TEMPLATE template0",
+    )
+    socket = restauracao.ambiente["PGHOST"]
+    assert Path(socket).parent == cenario.temporario
+    assert cenario.visto.configuracao is not None
+    for linha in (
+        "listen_addresses = ''",
+        f"unix_socket_directories = '{socket}'",
+        "fsync = off",
+        "full_page_writes = off",
+        "synchronous_commit = off",
+    ):
+        assert linha in cenario.visto.configuracao.splitlines()
+
+    # A contagem do temporário usa a mesma consulta da origem, e o servidor para sem gravar.
+    contagem_do_temporario = cenario.executor.de("psql")[3]
+    assert contagem_do_temporario.ambiente["PGDATABASE"] == "prova"
+    assert r"\gexec" in contagem_do_temporario.recebido.decode()
+    parada = cenario.executor.de("pg_ctl")[1]
+    assert parada.argumentos[1] == "stop"
+    assert "--mode=immediate" in parada.argumentos
+    assert list(cenario.temporario.iterdir()) == []
+
+
+@dataclass(frozen=True)
+class FalhaDaProva:
+    """
+    Uma prova que falha, e o que o log diz dela.
+
+    Attributes:
+        nome (str): o nome do caso no relatório do pytest.
+        trocas (dict[str, Programa]): os programas no lugar dos felizes.
+        linhas (tuple[str, ...]): as linhas da falha no log, antes do resumo.
+        restaurou (bool): se o ``pg_restore`` chegou a abrir.
+    """
+
+    nome: str
+    trocas: dict[str, Programa]
+    linhas: tuple[str, ...]
+    restaurou: bool = True
+
+
+ERRO_DA_EXTENSAO = 'pg_restore: error: extension "postgis" is not available'
+
+FALHAS_DA_PROVA = [
+    FalhaDaProva(
+        "erro-na-restauracao",
+        {"restauracao": Programa(codigo=1, erros=(ERRO_DA_EXTENSAO,), recusa_entrada=True)},
+        ("[prova] o pg_restore saiu com o código 1", f"[prova] {ERRO_DA_EXTENSAO}"),
+    ),
+    FalhaDaProva(
+        "restauracao-cortada",
+        {"restauracao": Programa(recusa_entrada=True)},
+        ("[prova] o pg_restore parou antes de receber o dump inteiro",),
+    ),
+    FalhaDaProva(
+        "contagem-divergente",
+        {"contagem": Programa(saida=contagem({**TABELAS, ("vendas", "pedidos"): 34_566}))},
+        (
+            "[prova] a contagem do banco restaurado difere da origem",
+            "[prova] vendas.pedidos: origem 34.567, restaurado 34.566",
+        ),
+    ),
+    FalhaDaProva(
+        "tabela-ausente",
+        {"contagem": Programa(saida=contagem({("vendas", "pedidos"): 34_567}))},
+        (
+            "[prova] a contagem do banco restaurado difere da origem",
+            "[prova] public.clientes: origem 1.200, restaurado ausente",
+        ),
+    ),
+    FalhaDaProva(
+        "contagem-do-temporario-falha",
+        {"contagem": Programa(codigo=2, erros=("psql: error: connection refused",))},
+        ("[prova] o psql saiu com o código 2", "[prova] psql: error: connection refused"),
+    ),
+    FalhaDaProva(
+        "contagem-da-origem-falha",
+        {
+            "sessao": Programa(
+                saida=sessao().split(MARCADOR)[0] + MARCADOR + b"\n",
+                codigo=3,
+                erros=("ERROR: permission denied for table pedidos",),
+            )
+        },
+        (
+            "[origem] o psql saiu com o código 3",
+            "[origem] ERROR: permission denied for table pedidos",
+        ),
+    ),
+    FalhaDaProva(
+        "contagem-fora-do-formato",
+        {"contagem": Programa(saida=b"SET\n")},
+        ("[prova] a contagem das tabelas respondeu fora do esperado",),
+    ),
+    FalhaDaProva(
+        "locale-que-a-imagem-nao-tem",
+        {"initdb": Programa(codigo=1, erros=('initdb: error: invalid locale name "pt_BR.UTF-8"',))},
+        (
+            "[prova] o initdb saiu com o código 1",
+            '[prova] initdb: error: invalid locale name "pt_BR.UTF-8"',
+        ),
+        restaurou=False,
+    ),
+    FalhaDaProva(
+        "servidor-sem-log",
+        {"inicio": Programa(codigo=1, erros=("pg_ctl: could not start server",))},
+        ("[prova] o pg_ctl saiu com o código 1", "[prova] pg_ctl: could not start server"),
+        restaurou=False,
+    ),
+    FalhaDaProva(
+        "psql-da-contagem-ausente",
+        {"contagem": Programa(ausente=True)},
+        ("[prova] [Errno 2] No such file or directory: 'psql'",),
+    ),
+    FalhaDaProva(
+        "servidor-que-nao-sobe",
+        {
+            "inicio": Programa(
+                codigo=1,
+                erros=("pg_ctl: could not start server",),
+                ao_terminar=pg_ctl_que_falha_com_log,
+            )
+        },
+        (
+            "[prova] o pg_ctl saiu com o código 1",
+            "[prova] pg_ctl: could not start server",
+            "[prova] FATAL:  could not create lock file",
+        ),
+        restaurou=False,
+    ),
+    FalhaDaProva(
+        "pg_restore-ausente",
+        {"restauracao": Programa(ausente=True)},
+        ("[prova] [Errno 2] No such file or directory: 'pg_restore'",),
+        restaurou=False,
+    ),
+]
+
+
+@pytest.mark.parametrize("falha", FALHAS_DA_PROVA, ids=lambda f: f.nome)
+def test_a_prova_que_falha_envia_o_arquivo_inteiro_e_sai_com_3(
+    falha: FalhaDaProva, cenario: Cenario, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cenario.programar(**falha.trocas)
+
+    assert main(["backup"]) == 3
+
+    # O arquivo cifrado saiu inteiro e foi enviado, mesmo com a prova falhando.
+    assert _cifra(cenario).recebido == DUMP
+    assert cenario.visto.conteudo == CABECALHO_DO_AGE + DUMP
+    assert len(cenario.executor.de("pg_restore")) == (1 if falha.restaurou else 0)
+
+    capturado = capsys.readouterr()
+    assert capturado.err.splitlines() == [
+        *falha.linhas,
+        "[resumo] a prova de restauração falhou; o arquivo cifrado foi enviado ao bucket",
+    ]
+    assert "[envio] railway/" in capturado.out
+    assert "contagens iguais" not in capturado.out
+    assert "[resumo]" not in capturado.out
+    assert list(cenario.temporario.iterdir()) == []
+    assert cenario.executor.vivos == []
+
+
+def test_o_log_nomeia_cada_tabela_divergente_e_so_elas(
+    cenario: Cenario, capsys: pytest.CaptureFixture[str]
+) -> None:
+    muitas = {("public", f"t{numero:02}"): numero for numero in range(1, 26)}
+    # Duas tabelas iguais dos dois lados, que não entram na lista.
+    iguais = {("public", "iguais_a"): 7, ("public", "iguais_b"): 0}
+    cenario.programar(
+        sessao=Programa(saida=sessao({**muitas, **iguais})),
+        contagem=Programa(saida=contagem({**dict.fromkeys(muitas, 0), **iguais})),
+    )
+
+    assert main(["backup"]) == 3
+
+    linhas = capsys.readouterr().err.splitlines()
+    assert linhas == [
+        "[prova] a contagem do banco restaurado difere da origem",
+        *(f"[prova] public.t{numero:02}: origem {numero}, restaurado 0" for numero in range(1, 26)),
+        "[resumo] a prova de restauração falhou; o arquivo cifrado foi enviado ao bucket",
+    ]
+
+
+def test_o_postgres_temporario_que_nao_para_aparece_no_log(
+    cenario: Cenario, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cenario.programar(parada=Programa(codigo=1, erros=("pg_ctl: server does not shut down",)))
+
+    assert main(["backup"]) == 0
+
+    assert capsys.readouterr().err == (
+        "[limpeza] o Postgres temporário não parou: o pg_ctl saiu com o código 1\n"
+        "[limpeza] pg_ctl: server does not shut down\n"
+    )
+    assert list(cenario.temporario.iterdir()) == []
+
+
+# ---------------------------------------------------------------------------
+# Interrupção
+# ---------------------------------------------------------------------------
+
+
+def _sinal(sinal: signal.Signals) -> Callable[[], None]:
+    """
+    Monta o efeito que manda um sinal ao próprio processo, como o agendador faria.
+
+    Args:
+        sinal (signal.Signals): o sinal.
+
+    Returns:
+        Callable[[], None]: o efeito.
+    """
+    return lambda: signal.raise_signal(sinal)
+
+
+@pytest.mark.parametrize("sinal", [signal.SIGTERM, signal.SIGINT], ids=lambda s: s.name)
+def test_o_sinal_no_meio_do_dump_encerra_tudo_limpa_e_sai_com_1(
+    sinal: signal.Signals, cenario: Cenario, capsys: pytest.CaptureFixture[str]
+) -> None:
+    antes = signal.getsignal(sinal)
+    cenario.programar(dump=Programa(saida=DUMP, ao_ler=_sinal(sinal)))
+
+    assert main(["backup"]) == 1
+
+    assert capsys.readouterr().err == (
+        f"[dump] interrompido pelo sinal {sinal.name}\n"
+        "[resumo] o backup falhou na etapa dump; nada foi enviado ao bucket\n"
+    )
+    # Os processos do meio do dump foram encerrados, e o temporário parou.
+    encerrados = {
+        p.argumentos[0] for p in cenario.executor.abertos if getattr(p, "encerrado", False)
+    }
+    assert encerrados == {"pg_dump", "age", "pg_restore", "psql"}
+    assert cenario.executor.de("pg_ctl")[-1].argumentos[1] == "stop"
+    assert cenario.executor.de("rclone") == []
+    assert list(cenario.temporario.iterdir()) == []
+    assert cenario.executor.vivos == []
+    # O tratador do programa sai com a execução.
+    assert signal.getsignal(sinal) == antes
+
+
+def test_o_sinal_no_envio_avisa_que_o_objeto_pode_ter_chegado(
+    cenario: Cenario, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cenario.programar(rclone=Programa(ao_terminar=lambda _: signal.raise_signal(signal.SIGTERM)))
+
+    assert main(["backup"]) == 1
+
+    assert capsys.readouterr().err == (
+        "[envio] interrompido pelo sinal SIGTERM\n"
+        "[resumo] o backup foi interrompido durante o envio; o arquivo pode ter chegado ao "
+        "bucket\n"
+    )
+
+
+def test_o_sinal_durante_a_limpeza_nao_a_interrompe(cenario: Cenario) -> None:
+    antes = signal.getsignal(signal.SIGTERM)
+    tratadores = []
+
+    def parar_e_receber_o_sinal(processo: ProcessoFalso) -> None:
+        tratadores.append(signal.getsignal(signal.SIGTERM))
+        signal.raise_signal(signal.SIGTERM)
+        pg_ctl_que_para(processo)
+
+    cenario.programar(parada=Programa(ao_terminar=parar_e_receber_o_sinal))
+
+    assert main(["backup"]) == 0
+
+    # Controle positivo: o sinal chegou ao tratador do programa durante a parada, que terminou.
+    assert len(tratadores) == 1
+    assert tratadores[0] != antes
+    assert cenario.executor.de("pg_ctl")[-1].argumentos[1] == "stop"
+    assert list(cenario.temporario.iterdir()) == []
 
 
 # ---------------------------------------------------------------------------
@@ -424,6 +896,24 @@ FALHAS = [
         "o pg_dump --version não trouxe a versão do PostgreSQL",
     ),
     Falha(
+        "sessao",
+        Programa(codigo=2, erros=(ERRO_COM_SEGREDO,)),
+        "origem",
+        "o psql saiu com o código 2",
+    ),
+    Falha(
+        "sessao",
+        Programa(recusa_entrada=True, codigo=2, erros=(ERRO_COM_SEGREDO,)),
+        "origem",
+        "o psql saiu com o código 2",
+    ),
+    Falha(
+        "sessao",
+        Programa(saida=b"nao sei\n" + MARCADOR + b"\n"),
+        "origem",
+        "a sessão do snapshot respondeu fora do esperado",
+    ),
+    Falha(
         "dump",
         Programa(saida=DUMP[:1000], codigo=1, erros=(ERRO_COM_SEGREDO,)),
         "dump",
@@ -452,7 +942,21 @@ FALHAS = [
 ]
 
 
-@pytest.mark.parametrize("falha", FALHAS, ids=lambda f: f"{f.troca}-{f.mensagem[:20]}")
+def _id(falha: Falha) -> str:
+    """
+    O nome do caso no relatório do pytest.
+
+    Args:
+        falha (Falha): o caso.
+
+    Returns:
+        str: a etapa trocada, o começo da mensagem e, se for o caso, o pipe fechado.
+    """
+    pipe = "-pipe-fechado" if falha.programa.recusa_entrada else ""
+    return f"{falha.troca}-{falha.mensagem[:20]}{pipe}"
+
+
+@pytest.mark.parametrize("falha", FALHAS, ids=_id)
 def test_a_falha_de_cada_processo_sai_com_1_nomeia_a_etapa_e_limpa(
     falha: Falha, cenario: Cenario, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -522,14 +1026,12 @@ def test_cada_segredo_vai_so_para_o_ambiente_de_quem_o_usa(
         for segredo in SEGREDOS:
             assert all(segredo not in argumento for argumento in processo.argumentos)
 
-    psql, versao, dump = (
-        cenario.executor.de("psql")[0],
-        *cenario.executor.de("pg_dump"),
-    )
+    major, sessao_do_snapshot, *do_temporario = cenario.executor.de("psql")
+    versao, dump = cenario.executor.de("pg_dump")
     rclone = _rclone(cenario)
     for processo in cenario.executor.abertos:
         ambiente = processo.ambiente.values()
-        com_senha = processo in (psql, dump)
+        com_senha = processo in (major, sessao_do_snapshot, dump)
         com_chaves = processo is rclone
         assert (SENHA in ambiente) == com_senha, processo.argumentos
         assert (CHAVE_ID in ambiente) == com_chaves, processo.argumentos
@@ -537,6 +1039,19 @@ def test_cada_segredo_vai_so_para_o_ambiente_de_quem_o_usa(
 
     # Controle positivo: cada segredo chegou à variável de quem o usa.
     assert dump.ambiente["PGPASSWORD"] == SENHA
+    assert sessao_do_snapshot.ambiente["PGPASSWORD"] == SENHA
     assert dump.ambiente["PGSSLMODE"] == "require"
     assert rclone.ambiente["RCLONE_CONFIG_DESTINO_SECRET_ACCESS_KEY"] == CHAVE_SECRETA
     assert "PGPASSWORD" not in versao.ambiente
+
+    # O Postgres temporário fala só pelo socket do diretório da execução, sem segredo nenhum.
+    temporarios = [
+        *do_temporario,
+        *cenario.executor.de("initdb"),
+        *cenario.executor.de("pg_ctl"),
+        _restauracao(cenario),
+    ]
+    assert len(temporarios) == 6
+    for processo in temporarios:
+        assert Path(processo.ambiente["PGHOST"]).parent == cenario.temporario
+        assert "PGPASSWORD" not in processo.ambiente
