@@ -1,6 +1,6 @@
 ---
 feature: Backup cifrado com a restauração provada a cada execução
-status: em andamento
+status: concluído
 date: 2026-12-15
 related:
   - 001-fundacao/requirements.md
