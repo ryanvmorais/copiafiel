@@ -1,6 +1,6 @@
 ---
 feature: Publicação das imagens no GHCR com proveniência e SBOM atestados
-status: aprovado
+status: em andamento
 date: 2026-12-15
 related:
   - 003-publicacao/requirements.md
@@ -230,3 +230,14 @@ O topo de cada workflow declara `contents: read`, e nenhum usa segredo cadastrad
 - **O `ensaio` e o `conferir` não têm escrita.** O controle: o teste acha as três permissões de escrita no `publicar` do mesmo arquivo lido.
 
 **Visto falhando:** cada guarda é sabotada uma vez (a regex da tag aceitando `v1.0`, a comparação de versão sempre verdadeira, o `--preserve-digests` retirado, a comparação de digest invertida, o `mover` antes das atestações, `packages: write` no `ensaio`), e o pull request registra a sabotagem.
+
+## Desvios
+
+1. **A função de execução entra com o primeiro processo (ADR-6).** Os subcomandos da Etapa 0, `rotulos` e `digest`, não rodam processo: a função de execução injetada entra no `scripts/publicacao.py` com o `enviar`, o primeiro que chama o `skopeo`.
+2. **O Trivy lê o arquivo OCI aberto numa pasta (ADR-2, ADR-5).** O Trivy lê um layout OCI só como pasta; o `.tar` gravado pelo `buildx` não traz o `manifest.json` do formato do `docker save`, e o Trivy o recusa. O `imagem.yml` abre o mesmo `.tar` na pasta `oci-pgNN`, e as duas chamadas do Trivy leem essa pasta.
+3. **O `digest` recusa também o manifesto que não é de imagem e a plataforma que não é `linux/amd64` (RNF-03).** Com a proveniência ligada, o `buildx` grava um único descritor no `index.json`, que aponta um índice aninhado com a imagem e a atestação, e não dois manifestos lado a lado. O `digest` só aceita um descritor de manifesto de imagem e, quando a plataforma vem declarada, só `linux/amd64`.
+4. **O `ci.yml` chama o `imagem.yml` por `$/` (ADR-1).** A chamada usa a sintaxe de mesmo repositório, `uses: $/.github/workflows/imagem.yml`, no lugar do `./`: ela lê o workflow do commit em execução, e não do disco do runner, e é a forma que o zizmor aceita sem achado.
+
+## Notas de implementação
+
+- **Etapa 0:** no runner `ubuntu-26.04`, o Docker usa o armazenamento de imagens do containerd: o `buildx` grava o arquivo OCI com o driver padrão, e o `Id` da imagem que o `docker load` carrega é o digest do manifesto do arquivo, o que o passo de conferência compara. A duração do CI de um pull request foi de cerca de 80 s (jobs de ponta a ponta de 61 a 79 s) para 101 s (jobs de imagem de 79 a 98 s), com os quatro artefatos de 225 a 228 MB guardados por 1 dia. O artefato da pg17 baixado do run tem o digest do log, a plataforma `linux/amd64`, os cinco rótulos e um SBOM SPDX 2.3 de 413 pacotes, com o `postgresql-17`, o `age`, o `rclone` e o `python3`. A suíte foi de 228 para 253 testes; 11 sabotagens, todas vermelhas, e os 25 testes novos ou mudados vistos falhando.

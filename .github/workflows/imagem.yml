@@ -1,0 +1,135 @@
+# Imagem de cada major (16 a 19), construída uma vez como arquivo OCI. Workflow reutilizável,
+# chamado pelo ci.yml: quem chama decide por quanto tempo o artefato fica guardado, e a
+# concorrência é a de quem chama. Por major, nesta ordem:
+#   1. constrói com o buildx num arquivo OCI, com os rótulos org.opencontainers.image.* e sem a
+#      proveniência e o SBOM do próprio buildx, que virariam um índice com mais de um manifesto
+#   2. carrega o arquivo no Docker e confere que a imagem carregada tem o digest do arquivo
+#   3. faz um backup real e o recupera pelo roteiro do README (tests/ponta_a_ponta/)
+#   4. varre o arquivo com o Trivy e gera o SBOM dele em SPDX
+#   5. guarda o arquivo e o SBOM como o artefato imagem-pgNN
+# O teste, a varredura e o SBOM leem o mesmo arquivo que um envio ao registro usaria.
+name: Imagem
+
+on:
+  workflow_call:
+    inputs:
+      retencao:
+        description: Dias que o artefato imagem-pgNN fica guardado.
+        type: number
+        required: true
+
+# Só leitura: construir, testar e guardar o artefato não escrevem no repositório nem no registro.
+permissions:
+  contents: read
+
+jobs:
+  imagem:
+    # Não é check obrigatório da main: os obrigatórios continuam os de qualidade.
+    name: Ponta a ponta (pg${{ matrix.major }})
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      # Uma major que falha não esconde a falha das outras.
+      fail-fast: false
+      matrix:
+        # Uma imagem por major suportada, cada uma do próprio docker/pgNN/Dockerfile.
+        major: ["16", "17", "18", "19"]
+    steps:
+      - name: Baixa o código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nenhum passo seguinte precisa do token do GitHub; ele não fica no disco.
+          persist-credentials: false
+
+      - name: Instala o uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          # O uv mais novo entre os que esta versão da Action traz com checksum: ele sobe junto
+          # com o SHA acima, depois da mesma espera de 7 dias do Dependabot.
+          version: latest-known
+          enable-cache: true
+
+      - name: Instala as dependências
+        run: uv sync --locked
+
+      # A atribuição falha o passo se o script falhar; os rótulos entram um por --label, sem
+      # passar pelo shell como texto.
+      - name: Constrói o arquivo OCI
+        env:
+          MAJOR: ${{ matrix.major }}
+          REVISAO: ${{ github.sha }}
+        run: |
+          rotulos=$(uv run --no-project scripts/publicacao.py rotulos \
+            --revisao "$REVISAO" --major "$MAJOR")
+          argumentos=()
+          while IFS= read -r rotulo; do argumentos+=(--label "$rotulo"); done <<< "$rotulos"
+          docker buildx build --provenance=false --sbom=false --platform linux/amd64 \
+            "${argumentos[@]}" -f "docker/pg${MAJOR}/Dockerfile" \
+            --output "type=oci,dest=copiafiel-pg${MAJOR}.tar,name=copiafiel:pg${MAJOR}" .
+
+      # O teste roda sobre a imagem carregada; ela só serve se for, byte a byte, a do arquivo.
+      - name: Carrega a imagem e confere o digest
+        env:
+          MAJOR: ${{ matrix.major }}
+        run: |
+          digest=$(uv run --no-project scripts/publicacao.py digest \
+            --arquivo "copiafiel-pg${MAJOR}.tar")
+          docker load --input "copiafiel-pg${MAJOR}.tar"
+          carregada=$(docker image inspect --format '{{.Id}}' "copiafiel:pg${MAJOR}")
+          echo "Arquivo: ${digest}"
+          echo "Carregada: ${carregada}"
+          if [ "$carregada" != "$digest" ]; then
+            echo "::error::A imagem carregada no Docker não tem o digest do arquivo OCI."
+            exit 1
+          fi
+
+      # Sobe a origem, o versitygw e o destino numa rede Docker própria, roda a imagem e executa
+      # o bloco de recuperação do README (tests/ponta_a_ponta/).
+      - name: Teste de ponta a ponta
+        env:
+          COPIAFIEL_PONTA_A_PONTA: "1"
+          COPIAFIEL_MAJOR: ${{ matrix.major }}
+        run: uv run pytest tests/ponta_a_ponta
+
+      # O Trivy lê um layout OCI como pasta, não como .tar: a pasta é o mesmo arquivo, aberto.
+      - name: Abre o arquivo OCI para o Trivy
+        env:
+          MAJOR: ${{ matrix.major }}
+        run: |
+          mkdir "oci-pg${MAJOR}"
+          tar -xf "copiafiel-pg${MAJOR}.tar" -C "oci-pg${MAJOR}"
+
+      # Alta ou crítica com correção disponível reprova: uma falha que a reconstrução ou uma
+      # versão nova tiraria. As exceções, com motivo e prazo, estão no .trivyignore.yaml.
+      - name: Varre o arquivo OCI (Trivy)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          input: oci-pg${{ matrix.major }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+          trivyignores: .trivyignore.yaml
+
+      # O SBOM em SPDX 2.3, com os pacotes do Debian, o PostgreSQL, o age e o rclone.
+      - name: Gera o SBOM do arquivo OCI (Trivy)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          input: oci-pg${{ matrix.major }}
+          format: spdx-json
+          output: sbom-pg${{ matrix.major }}.spdx.json
+          # O Trivy já foi instalado pelo passo anterior.
+          skip-setup-trivy: true
+
+      # As camadas já vêm comprimidas: comprimir de novo só gastaria tempo.
+      - name: Guarda o arquivo OCI e o SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: imagem-pg${{ matrix.major }}
+          path: |
+            copiafiel-pg${{ matrix.major }}.tar
+            sbom-pg${{ matrix.major }}.spdx.json
+          if-no-files-found: error
+          retention-days: ${{ inputs.retencao }}
+          compression-level: 0

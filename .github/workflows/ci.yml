@@ -5,8 +5,9 @@
 #                  (a estável mais nova)
 #   seguranca      pip-audit sobre o uv.lock (CVEs conhecidas no grafo travado); reprova só em
 #                  severidade alta, crítica ou desconhecida (scripts/auditoria_severidade.py)
-#   ponta-a-ponta  por major (16 a 19): constrói a imagem, faz um backup real e o recupera pelo
-#                  roteiro do README (tests/ponta_a_ponta/), e varre a imagem com o Trivy
+#   imagem         por major (16 a 19), pelo imagem.yml: constrói o arquivo OCI, faz um backup real
+#                  e o recupera pelo roteiro do README (tests/ponta_a_ponta/), varre o arquivo com
+#                  o Trivy, gera o SBOM e guarda os dois como artefato do run
 #   workflows      zizmor sobre .github/workflows/ (pins, permissões, injeção de expressão)
 #
 # Roda em pull request, em todo push na main (o commit do merge também é conferido) e à mão.
@@ -111,57 +112,13 @@ jobs:
       - name: Reprova só em severidade alta, crítica ou desconhecida
         run: uv run --no-project scripts/auditoria_severidade.py auditoria.json
 
-  ponta-a-ponta:
-    # Não é check obrigatório da main: os obrigatórios continuam os de qualidade.
-    name: Ponta a ponta (pg${{ matrix.major }})
-    runs-on: ubuntu-26.04
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        # Uma imagem por major suportada, cada uma do próprio docker/pgNN/Dockerfile.
-        major: ["16", "17", "18", "19"]
-    steps:
-      - name: Baixa o código
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # Nenhum passo seguinte precisa do token do GitHub; ele não fica no disco.
-          persist-credentials: false
-
-      - name: Instala o uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          # O uv mais novo entre os que esta versão da Action traz com checksum: ele sobe junto
-          # com o SHA acima, depois da mesma espera de 7 dias do Dependabot.
-          version: latest-known
-          enable-cache: true
-
-      - name: Instala as dependências
-        run: uv sync --locked
-
-      - name: Constrói a imagem
-        env:
-          MAJOR: ${{ matrix.major }}
-        run: docker build -f "docker/pg${MAJOR}/Dockerfile" -t "copiafiel:pg${MAJOR}" .
-
-      # Sobe a origem, o versitygw e o destino numa rede Docker própria, roda a imagem e executa
-      # o bloco de recuperação do README (tests/ponta_a_ponta/).
-      - name: Teste de ponta a ponta
-        env:
-          COPIAFIEL_PONTA_A_PONTA: "1"
-          COPIAFIEL_MAJOR: ${{ matrix.major }}
-        run: uv run pytest tests/ponta_a_ponta
-
-      # Alta ou crítica com correção disponível reprova: uma falha que a reconstrução ou uma
-      # versão nova tiraria. As exceções, com motivo e prazo, estão no .trivyignore.yaml.
-      - name: Varre a imagem (Trivy)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: copiafiel:pg${{ matrix.major }}
-          severity: CRITICAL,HIGH
-          ignore-unfixed: true
-          exit-code: "1"
-          trivyignores: .trivyignore.yaml
+  # Sem `name:`: os checks se chamam "imagem / Ponta a ponta (pgNN)", o id deste job e o nome do
+  # job do imagem.yml. O artefato de um pull request só serve para conferência e fica 1 dia. O
+  # `$/` lê o workflow do próprio repositório no commit em execução, sem depender do disco.
+  imagem:
+    uses: $/.github/workflows/imagem.yml
+    with:
+      retencao: 1
 
   workflows:
     name: Workflows (zizmor)

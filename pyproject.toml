@@ -74,8 +74,8 @@ ignore = [
 "tests/**" = ["D103", "S101"]
 
 [tool.ruff.lint.isort]
-# O pacote e o script que os testes importam (pelo `pythonpath` do pytest).
-known-first-party = ["copiafiel", "auditoria_severidade"]
+# O pacote e os scripts que os testes importam (pelo `pythonpath` do pytest).
+known-first-party = ["copiafiel", "auditoria_severidade", "publicacao"]
 
 [tool.ruff.lint.pydocstyle]
 # Seções do Google (`Args:`, `Returns:`, `Raises:`), como nas docstrings.
