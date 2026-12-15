@@ -46,7 +46,7 @@ Entrega de ponta a ponta: em todo pull request, o job `ensaio` publica as quatro
 - [x] `tests/test_publicacao.py`: as tags calculadas; o envio das quatro ausentes, na ordem enviar e conferir; a tag existente com o mesmo digest não é regravada (controle positivo: a ausente de outra major recebe o `copy`, e o `inspect` da existente aconteceu); a tag com digest diferente faz o run falhar sem nenhum envio (controle positivo: o `inspect` das quatro aconteceu, e o cenário sem divergência envia as quatro); o digest que não confere depois do envio; o `mover`. — RF-02, RF-05, RF-09
 - [x] `.github/workflows/ci.yml`: o job `ensaio`, que depende do `imagem`, só com `contents: read`, o `registry:3` fixado por digest como serviço, o `enviar` duas vezes e o `mover`. — RF-08, ADR-9
 - [x] `tests/test_workflows.py`: o `ensaio` sem permissão de escrita (controle positivo na Etapa 2, com o `publicar`), o `registry` fixado por digest e o `--preserve-digests` em todo `skopeo copy`. — RF-08, RF-09, ADR-3, ADR-9
-- [ ] Portão de qualidade. —
+- [x] Portão de qualidade. — 276 passed; ruff, mypy e zizmor verdes; CI verde, com o `ensaio` depois das quatro majors
 
 ## Etapa 2 — Publicação na tag de versão
 
