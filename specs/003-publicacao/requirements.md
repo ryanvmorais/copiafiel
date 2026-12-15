@@ -1,6 +1,6 @@
 ---
 feature: Publicação das imagens no GHCR com proveniência e SBOM atestados
-status: aprovado
+status: em andamento
 date: 2026-12-15
 related:
   - 001-fundacao/requirements.md
