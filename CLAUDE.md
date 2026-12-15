@@ -4,7 +4,7 @@ Orientação para o Claude Code (claude.ai/code) ao trabalhar neste repositório
 
 ## Visão geral
 
-O Cópia Fiel é um backup de banco PostgreSQL para armazenamento compatível com S3 (Cloudflare R2, Backblaze B2, AWS S3), pensado para rodar como cron no Railway, com o dump cifrado pelo [age](https://age-encryption.org/) e a restauração provada a cada execução. Está em construção: hoje o pacote `copiafiel/`, só com a biblioteca padrão, tem a linha de comando mínima, sobre a fundação de qualidade e CI. Funcionalidade nova nasce como spec, em [specs/](specs/).
+O Cópia Fiel faz backup de um banco PostgreSQL para um armazenamento compatível com S3 (Cloudflare R2, Backblaze B2, AWS S3), pensado para rodar como cron no Railway. A cada execução, o `copiafiel backup` confere a major do servidor, gera o dump com o `pg_dump`, restaura esse dump num Postgres temporário dentro do próprio contêiner e compara as contagens de linhas de cada tabela com as da origem, cifra com a chave pública do [age](https://age-encryption.org/) e envia com o `rclone`. O pacote `copiafiel/` usa só a biblioteca padrão e orquestra essas ferramentas por `subprocess`; há uma imagem por major do Postgres (16 a 19), construída e testada de ponta a ponta no CI, ainda sem publicação. O que o backup faz em detalhe, com os ADRs, está em [specs/002-backup/](specs/002-backup/); funcionalidade nova nasce como spec, em [specs/](specs/).
 
 ## Comandos
 
@@ -28,8 +28,14 @@ uv run ruff format .
 uv run pytest tests/test_comando.py
 uv run pytest tests/test_comando.py::test_sem_argumento_mostra_o_uso_e_falha
 
-# Roda a linha de comando a partir do código, sem instalar o pacote
+# Roda a linha de comando a partir do código, como a imagem roda
 uv run python -m copiafiel --version
+
+# Constrói a imagem de uma major (16 a 19), da raiz do repositório
+docker build -f docker/pg17/Dockerfile -t copiafiel:pg17 .
+
+# O teste de ponta a ponta dessa imagem (pulado sem COPIAFIEL_PONTA_A_PONTA=1)
+COPIAFIEL_PONTA_A_PONTA=1 COPIAFIEL_MAJOR=17 uv run pytest tests/ponta_a_ponta
 
 # Auditoria dos workflows, como o job `workflows` do CI
 GH_TOKEN=$(gh auth token) uvx --exclude-newer "7 days" zizmor .github/workflows
@@ -40,12 +46,21 @@ uv lock --upgrade-package ruff
 
 ## Arquitetura
 
-- **`copiafiel/`:** o pacote. Roda sem ser instalado (`[tool.uv] package = false`); por isso a versão mora em `copiafiel/__init__.py` e um teste a compara com a do `pyproject.toml`.
+- **`copiafiel/`:** o pacote. Roda na imagem com o `python3` do Debian, sem ser instalado (`[tool.uv] package = false`); por isso a versão mora em `copiafiel/__init__.py` e um teste a compara com a do `pyproject.toml`. Os módulos, na ordem da execução: `__main__.py` (linha de comando e códigos de saída), `configuracao.py` (lê e valida as variáveis e monta o ambiente de cada processo), `origem.py` (major, sessão do snapshot, `pg_dump` e contagem), `prova.py` (o Postgres temporário só por socket), `backup.py` (orquestra, copia o dump para o `age` e o `pg_restore` ao mesmo tempo e garante a limpeza), `envio.py` (nome do objeto e `rclone copyto`) e `registro.py` (o log, com a máscara de segredos).
+- **`copiafiel/processos.py`:** a fronteira com o sistema, o único módulo que importa o `subprocess`; todo processo abre com lista de argumentos, sem shell, e com o ambiente montado por quem chama. Os testes unitários trocam o `ExecutorDoSistema` pelos processos falsos de `tests/falsos.py`.
+- **Uma imagem por major do Postgres:** `docker/pgNN/Dockerfile` parte da imagem oficial `postgres:NN-trixie`, fixada por digest, e roda o `docker/instalar.sh` (o `python3` do Debian, o `age` e o `rclone` com o SHA-256 conferido). Os quatro Dockerfiles só diferem no `FROM`, e o `tests/test_docker.py` confere. O `pg_dump` só faz backup de servidor da mesma major (ADR-4), por isso não há imagem `latest`.
+- **`tests/ponta_a_ponta/`:** constrói a origem, sobe o versitygw como S3 local, roda a imagem e executa o bloco de recuperação lido do `README.md` (`tests/recuperacao.py`). O CI roda um job por major, com o Trivy sobre a imagem; as exceções dele ficam no `.trivyignore.yaml`, cada uma com motivo e vencimento.
 - **`scripts/auditoria_severidade.py`:** o filtro do pip-audit, usado pelo CI e pelo `pip-audit.yml` semanal.
 - **`.claude/hooks/`:** hooks do Claude Code deste repositório (diagnóstico na abertura da sessão, bloqueio da edição do `uv.lock`, formatação do `.py` editado, ruff e mypy no fim do turno). Rodam com o `python3` do sistema e são testados por `tests/test_hooks_claude.py`.
 
 ### Não regredir
 
+- ⚠️ O dump nunca chega ao armazenamento sem cifra, e nada dele fica em claro no contêiner depois da execução, nem quando ela falha ou é interrompida. O `SECURITY.md` promete isso.
+- ⚠️ A senha da URL do banco e as chaves do armazenamento nunca aparecem no log, numa mensagem de erro, num arquivo ou na linha de comando de um processo; cada processo recebe só as variáveis que usa.
+- ⚠️ A chave privada do age nunca é necessária no contêiner: ele só cifra, com a pública.
+- ⚠️ O programa nunca lê, lista nem apaga o bucket: envia com nome único e sem o HEAD, para a credencial só precisar gravar (ADR-8).
+- ⚠️ Só o código 0 diz que o dump, a prova, a cifra e o envio deram certo; a prova que falha sobe o arquivo cifrado mesmo assim e sai com 3 (ADR-10).
+- ⚠️ O bloco `bash` da seção de recuperação do README é executado pelo teste de ponta a ponta: mudá-lo muda o teste, e o do `README.en.md` precisa ser idêntico.
 - ⚠️ Sem argumento, a linha de comando sai com código 2: num cron, uma chamada incompleta aparece como falha, nunca como backup feito.
 - ⚠️ Toda Action é fixada por SHA completo, com a versão no comentário; o repositório exige isso nas configurações do Actions, e um `uses:` por tag faz o workflow falhar.
 - ⚠️ O `dependency-review` **não** é check obrigatório, de propósito: uma CVE publicada depois de o PR abrir não pode travar o PR que a corrige.
@@ -60,13 +75,13 @@ uv lock --upgrade-package ruff
 - **Tipos:** mypy strict em `copiafiel/`, `tests/`, `scripts/` e `.claude/hooks/`; um `# type: ignore` só com o código do erro.
 - **Commits:** Conventional Commits; os PRs entram por squash.
 - **Versão:** o primeiro lançamento é a `1.0.0`; antes dele, as specs entregam marcos `v0.x`, sem tag nem imagem publicada.
-- **Python:** o piso é a 3.13, o `python3` do Debian 13 (`.python-version`, `requires-python`, ruff e mypy andam juntos). O CI testa da 3.13 até a 3.15; a 3.14 é o `python3` do Debian 14, a próxima base das imagens oficiais do Postgres.
+- **Python:** o piso é a 3.13, o `python3` do Debian 13, que roda o pacote na imagem (`.python-version`, `requires-python`, ruff e mypy andam juntos). O CI testa da 3.13 até a 3.15; a 3.14 é o `python3` do Debian 14, a próxima base das imagens oficiais do Postgres.
 
 ## Testes
 
 - Todo teste novo ou mudado é **visto falhando uma vez** antes do commit: quebre a linha que ele protege, rode, desfaça. O PR diz o que foi quebrado.
 - Teste negativo ("não acontece X") vem com o controle positivo e confere que o caminho rodou.
-- Nenhum teste fala com a rede real, e nenhum espera de verdade (sleep, backoff, timeout).
+- Nenhum teste fala com a rede real, e nenhum espera de verdade (sleep, backoff, timeout). O de ponta a ponta usa só a rede local do Docker e é pulado fora do job dele.
 - `filterwarnings = ["error"]`: um aviso vira falha; uma exceção pontual vem com o motivo.
 - Cobertura é medida (com ramos), sem meta numérica.
 
@@ -85,5 +100,6 @@ Na dúvida, o nível de cima.
 ## Dependências
 
 - Nenhuma dependência de runtime: só a biblioteca padrão.
+- As imagens base são fixadas por digest, e o Dependabot as sobe, um bloco `docker` por major. O `age` e o `rclone` (versão e SHA-256 no `docker/instalar.sh`) e o versitygw (em `tests/ponta_a_ponta/test_ponta_a_ponta.py`) ficam fora do Dependabot: sobem à mão, com a mesma espera de 7 dias.
 - As ferramentas ficam em `[dependency-groups] dev` só com piso (`>=`); o `uv.lock` trava o grafo.
 - As ferramentas de linha de comando do CI (pip-audit, zizmor) rodam por `uvx`, fora do lock, com o mesmo cooldown. O relatório do pip-audit passa por `scripts/auditoria_severidade.py`, que só reprova em severidade alta, crítica ou desconhecida (a que justifica furar a espera de 7 dias); baixa e moderada saem no log.
