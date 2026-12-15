@@ -58,7 +58,7 @@ Entrega de ponta a ponta: uma tag `vX.Y.Z` de um commit da `main`, com a mesma v
 - [x] `tests/test_publicacao.py`: as refs recusadas (`v1.0`, `v1.0.0-rc.1`, `teste`, uma branch) com o controle positivo da `v1.0.0`; a versão divergente em cada um dos dois arquivos; o commit fora da `main`. — RF-01, RF-05, RF-09
 - [x] `.github/workflows/publicacao.yml`: gatilho só por `push` de tags `v*.*.*`; concorrência sem cancelamento; `conferir`; o `imagem.yml` com retenção de 7 dias; `publicar` com as quatro permissões, o login do `skopeo` com o `GITHUB_TOKEN`, o `enviar`, a `actions/attest` (proveniência e SBOM, `push-to-registry: true`) para cada major e o `mover` por último. — RF-01, RF-04, RF-06, RNF-01, RNF-02, ADR-4, ADR-8
 - [x] `tests/test_workflows.py`: o gatilho só por tag; as permissões de escrita só no `publicar` (com o controle positivo do `ensaio` e do `conferir`); os oito passos de atestação antes do `mover`; nenhum segredo além do `GITHUB_TOKEN`. — RF-01, RF-04, RNF-01, RF-09, ADR-8, ADR-11
-- [ ] Portão de qualidade. —
+- [x] Portão de qualidade. — 299 passed; ruff, mypy e zizmor verdes; CI verde, com o `ensaio` depois das quatro majors (o `publicacao.yml` só roda numa tag `v*.*.*`)
 
 ## Etapa 3 — Documentação da publicação
 
