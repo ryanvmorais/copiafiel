@@ -10,6 +10,7 @@ real e o falso, para o falso não se afastar do contrato que os outros testes su
 from __future__ import annotations
 
 import ast
+import errno
 import io
 import json
 import os
@@ -259,6 +260,85 @@ def test_encerrar_mata_quem_ignora_o_termino_depois_do_prazo() -> None:
 
     assert popen.chamadas == ["terminate", "wait(0)", "kill", "wait(None)"]
     assert processo.codigo == -9
+
+
+# ---------------------------------------------------------------------------
+# Pipe fechado
+# ---------------------------------------------------------------------------
+
+# Sai sem ler a entrada, depois de avisar pela saída.
+QUE_NAO_LE = "print('fim', flush=True)\n"
+
+
+@pytest.mark.parametrize("tipo", ["sistema", "falso"])
+def test_escrever_para_quem_saiu_sem_ler_e_pipe_fechado(tipo: str) -> None:
+    executor: processos.Executor
+    if tipo == "sistema":
+        executor = ExecutorDoSistema()
+    else:
+        falso = ExecutorFalso()
+        falso.programar(Path(sys.executable).name, Programa(saida=b"fim\n", recusa_entrada=True))
+        executor = falso
+
+    processo = executor.abrir(_python(QUE_NAO_LE), AMBIENTE_DO_SISTEMA, entrada=True, saida=True)
+    assert processo.saida is not None
+    assert processo.entrada is not None
+    # A saída chega ao fim: o filho saiu, e o lado de leitura da entrada fechou com ele.
+    assert processo.saida.read().strip() == b"fim"
+
+    with pytest.raises(OSError) as erro:
+        processo.entrada.write(b"x" * (1024 * 1024))
+
+    assert processos.pipe_fechado(erro.value)
+    assert processo.esperar() == 0
+
+
+def test_esperar_quem_saiu_sem_ler_descarta_o_que_ficou_no_buffer() -> None:
+    executor = ExecutorDoSistema()
+    processo = executor.abrir(_python(QUE_NAO_LE), AMBIENTE_DO_SISTEMA, entrada=True, saida=True)
+    assert processo.saida is not None
+    assert processo.entrada is not None
+    assert processo.saida.read().strip() == b"fim"
+    # Cabe no buffer: a escrita não chega ao pipe, e só o ``close`` do ``esperar`` a tenta.
+    processo.entrada.write(b"resto")
+
+    assert processo.esperar() == 0
+    assert processo.entrada.closed
+
+
+@pytest.mark.parametrize(
+    ("erro", "fechado"),
+    [
+        (BrokenPipeError(errno.EPIPE, "Broken pipe"), True),
+        (OSError(errno.EINVAL, "Invalid argument"), True),
+        (OSError(errno.ENOSPC, "No space left on device"), False),
+    ],
+    ids=["epipe", "einval-do-windows", "controle-disco-cheio"],
+)
+def test_pipe_fechado_reconhece_so_os_erros_do_pipe(erro: OSError, fechado: bool) -> None:
+    assert processos.pipe_fechado(erro) is fechado
+
+
+def test_rodar_quem_recusa_a_entrada_falha_pelo_codigo() -> None:
+    falso = ExecutorFalso()
+    falso.programar(
+        "age", Programa(codigo=1, erros=("age: error: chave torta",), recusa_entrada=True)
+    )
+
+    with pytest.raises(processos.FalhaNaEtapa) as falha:
+        processos.rodar(falso, ["age"], {}, etapa="configuração", entrada=b"dados")
+
+    assert falha.value.etapa == "configuração"
+    assert falha.value.mensagem == "o age saiu com o código 1\nage: error: chave torta"
+
+
+def test_rodar_devolve_a_saida_de_quem_sai_com_0() -> None:
+    falso = ExecutorFalso()
+    falso.programar("psql", Programa(saida=b"170006\n"))
+
+    assert processos.rodar(falso, ["psql"], {}, etapa="origem") == b"170006\n"
+    (psql,) = falso.de("psql")
+    assert psql.entrada is None
 
 
 # ---------------------------------------------------------------------------

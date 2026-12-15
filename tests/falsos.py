@@ -10,9 +10,10 @@ testes.
 
 from __future__ import annotations
 
+import errno
 import io
 from collections import deque
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Buffer, Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import PurePath
 from typing import IO
@@ -47,20 +48,50 @@ class Programa:
         saida (bytes): o que ele escreve na saída padrão.
         erros (tuple[str, ...]): as linhas da saída de erro.
         codigo (int): o código de saída.
+        ao_terminar (Callable[[ProcessoFalso], None] | None): roda quando ele sai sozinho, já
+            com a entrada inteira; serve para gravar um arquivo ou olhar o disco naquela hora.
+        recusa_entrada (bool): a escrita na entrada falha como num pipe que o processo fechou.
+        ausente (bool): o executável não existe, e a abertura levanta ``FileNotFoundError``.
     """
 
     saida: bytes = b""
     erros: tuple[str, ...] = ()
     codigo: int = 0
+    ao_terminar: Callable[[ProcessoFalso], None] | None = None
+    recusa_entrada: bool = False
+    ausente: bool = False
 
 
 class _EntradaGravada(io.BytesIO):
     """A entrada padrão de um processo falso: guarda o que recebeu, mesmo depois de fechada."""
 
-    def __init__(self) -> None:
-        """Começa vazia."""
+    def __init__(self, *, recusa: bool = False) -> None:
+        """
+        Começa vazia.
+
+        Args:
+            recusa (bool): a escrita levanta ``BrokenPipeError``.
+        """
         super().__init__()
         self.recebido = b""
+        self._recusa = recusa
+
+    def write(self, dados: Buffer, /) -> int:
+        """
+        Guarda os bytes, ou falha como um pipe fechado.
+
+        Args:
+            dados (Buffer): os bytes escritos.
+
+        Returns:
+            int: quantos bytes entraram.
+
+        Raises:
+            BrokenPipeError: o programa recusa a entrada.
+        """
+        if self._recusa:
+            raise BrokenPipeError(errno.EPIPE, "Broken pipe")
+        return super().write(dados)
 
     def close(self) -> None:
         """Guarda os bytes recebidos e fecha."""
@@ -103,7 +134,7 @@ class ProcessoFalso:
         self.argumentos = argumentos
         self.ambiente = ambiente
         self._programa = programa
-        self._entrada = _EntradaGravada() if entrada else None
+        self._entrada = _EntradaGravada(recusa=programa.recusa_entrada) if entrada else None
         self.entrada: IO[bytes] | None = self._entrada
         self.saida: IO[bytes] | None = io.BytesIO(programa.saida) if saida else None
         self._codigo: int | None = None
@@ -148,9 +179,12 @@ class ProcessoFalso:
         Returns:
             int: o código de saída.
         """
+        primeira_vez = self._codigo is None
         if self._codigo is None:
             self._codigo = self._programa.codigo
         self._fechar()
+        if primeira_vez and self._programa.ao_terminar is not None:
+            self._programa.ao_terminar(self)
         return self._codigo
 
     def encerrar(self, prazo: float) -> None:
@@ -245,15 +279,17 @@ class ExecutorFalso:
 
         Raises:
             ProcessoNaoProgramado: a fila da ferramenta está vazia.
+            FileNotFoundError: o programa diz que o executável não existe, como o ``Popen``.
         """
         lista = tuple(argumentos)
         ferramenta = PurePath(lista[0]).name
         fila = self._filas.get(ferramenta)
         if not fila:
             raise ProcessoNaoProgramado(f"{ferramenta} abriu sem programa: {lista}")
-        processo = ProcessoFalso(
-            lista, dict(ambiente), fila.popleft(), entrada=entrada, saida=saida
-        )
+        programa = fila.popleft()
+        if programa.ausente:
+            raise FileNotFoundError(errno.ENOENT, "No such file or directory", ferramenta)
+        processo = ProcessoFalso(lista, dict(ambiente), programa, entrada=entrada, saida=saida)
         self.abertos.append(processo)
         return processo
 

@@ -13,13 +13,16 @@ import os
 import sys
 from collections.abc import Sequence
 
-from copiafiel import __version__
+from copiafiel import __version__, backup
 from copiafiel.configuracao import ErroDeConfiguracao, ler
 from copiafiel.registro import Registro
 
 # ---------------------------------------------------------------------------
 # Constantes
 # ---------------------------------------------------------------------------
+
+# Dump, cifra e envio deram certo.
+_SUCESSO = 0
 
 # Falha sem arquivo enviado: configuração, major, dump, cifra, envio ou interrupção.
 _FALHA = 1
@@ -66,11 +69,25 @@ def executar_backup() -> int:
     try:
         configuracao = ler(os.environ)
     except ErroDeConfiguracao as erro:
-        Registro().falha("configuração", str(erro))
+        registro = Registro()
+        registro.falha(backup.ETAPA_CONFIGURACAO, str(erro))
+        backup.resumir_falha(registro, backup.ETAPA_CONFIGURACAO)
         return _FALHA
-    registro = Registro(configuracao.segredos())
-    registro.falha("backup", "o backup ainda não está implementado")
-    return _FALHA
+    resultado = backup.executar(configuracao, Registro(configuracao.segredos()))
+    return codigo_de_saida(resultado)
+
+
+def codigo_de_saida(resultado: backup.Resultado) -> int:
+    """
+    Traduz o desfecho do backup no código de saída.
+
+    Args:
+        resultado (backup.Resultado): o desfecho.
+
+    Returns:
+        int: 0 só quando nenhuma etapa falhou, o envio inclusive; 1 nos demais casos.
+    """
+    return _SUCESSO if resultado.etapa_da_falha is None else _FALHA
 
 
 def main(argv: Sequence[str] | None = None) -> int:

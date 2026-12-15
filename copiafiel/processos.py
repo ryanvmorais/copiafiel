@@ -9,10 +9,12 @@ comportamento real das ferramentas fica com o teste de ponta a ponta.
 
 from __future__ import annotations
 
+import errno
 import subprocess
 import threading
 from collections import deque
 from collections.abc import Mapping, Sequence
+from pathlib import PurePath
 from typing import IO, Protocol
 
 # ---------------------------------------------------------------------------
@@ -26,6 +28,33 @@ PRAZO_PARA_ENCERRAR = 5.0
 # Quantas linhas da saída de erro de cada processo o log recebe na falha: as últimas trazem o
 # erro, e o resto de um processo que fala muito só ocuparia memória.
 LINHAS_GUARDADAS = 20
+
+
+# ---------------------------------------------------------------------------
+# Falha
+# ---------------------------------------------------------------------------
+
+
+class FalhaNaEtapa(Exception):
+    """
+    Uma etapa do backup falhou; a mensagem vai para o log, depois da máscara de segredos.
+
+    Attributes:
+        etapa (str): a etapa que falhou, como ``dump`` ou ``envio``.
+        mensagem (str): o que falhou, com as linhas de erro da ferramenta quando houver.
+    """
+
+    def __init__(self, etapa: str, mensagem: str) -> None:
+        """
+        Guarda a etapa e a mensagem.
+
+        Args:
+            etapa (str): a etapa que falhou.
+            mensagem (str): o que falhou.
+        """
+        super().__init__(f"[{etapa}] {mensagem}")
+        self.etapa = etapa
+        self.mensagem = mensagem
 
 
 # ---------------------------------------------------------------------------
@@ -187,8 +216,7 @@ class ProcessoDoSistema:
         Returns:
             int: o código de saída.
         """
-        if self.entrada is not None:
-            self.entrada.close()
+        self._fechar_entrada()
         codigo = self._popen.wait()
         self._fechar()
         return codigo
@@ -207,9 +235,20 @@ class ProcessoDoSistema:
             except subprocess.TimeoutExpired:
                 self._popen.kill()
                 self._popen.wait()
-        if self.entrada is not None:
-            self.entrada.close()
+        self._fechar_entrada()
         self._fechar()
+
+    def _fechar_entrada(self) -> None:
+        """Fecha a entrada; os bytes que ainda estavam no buffer de um processo morto se perdem."""
+        if self.entrada is None:
+            return
+        try:
+            self.entrada.close()
+        except OSError as erro:
+            # O processo saiu sem ler tudo: o ``close`` tenta entregar o resto e acha o pipe
+            # fechado. Ele já fechou o arquivo mesmo assim, e quem chama lê o código de saída.
+            if not pipe_fechado(erro):
+                raise
 
     def _ler_erros(self) -> None:
         """Lê a saída de erro até o fim, guardando as últimas linhas."""
@@ -289,3 +328,79 @@ class ExecutorDoSistema:
         # O mais novo primeiro: quem lê a saída de outro sai antes de quem escreve nela.
         for processo in reversed(self._abertos):
             processo.encerrar(self._prazo)
+
+
+# ---------------------------------------------------------------------------
+# Execução curta
+# ---------------------------------------------------------------------------
+
+
+def pipe_fechado(erro: OSError) -> bool:
+    """
+    Diz se o erro é o da escrita num pipe que o processo do outro lado fechou.
+
+    Args:
+        erro (OSError): o erro da escrita ou do ``close``.
+
+    Returns:
+        bool: ``True`` para ``BrokenPipeError`` e, no Windows, para o ``EINVAL`` que o
+        ``flush`` dá depois de o processo sair (o mesmo par que o ``subprocess`` ignora).
+    """
+    return isinstance(erro, BrokenPipeError) or erro.errno == errno.EINVAL
+
+
+def descrever_falha(processo: Processo, codigo: int) -> str:
+    """
+    Descreve a saída com erro de um processo, com as últimas linhas da saída de erro dele.
+
+    Args:
+        processo (Processo): o processo que saiu.
+        codigo (int): o código com que ele saiu.
+
+    Returns:
+        str: ``o <programa> saiu com o código N`` e, nas linhas seguintes, os erros dele.
+    """
+    nome = PurePath(processo.argumentos[0]).name
+    return "\n".join([f"o {nome} saiu com o código {codigo}", *processo.erros])
+
+
+def rodar(
+    executor: Executor,
+    argumentos: Sequence[str],
+    ambiente: Mapping[str, str],
+    *,
+    etapa: str,
+    entrada: bytes | None = None,
+) -> bytes:
+    """
+    Roda um processo curto até o fim e devolve a saída padrão dele.
+
+    Serve só para entrada e saída pequenas: a entrada é escrita inteira antes de a saída ser lida.
+
+    Args:
+        executor (Executor): quem abre o processo.
+        argumentos (Sequence[str]): o programa e os argumentos dele.
+        ambiente (Mapping[str, str]): o ambiente inteiro do processo.
+        etapa (str): a etapa do backup que a falha nomeia.
+        entrada (bytes | None): o que escrever na entrada padrão; ``None`` a deixa vazia.
+
+    Returns:
+        bytes: a saída padrão inteira.
+
+    Raises:
+        FalhaNaEtapa: o processo saiu com código diferente de 0.
+    """
+    processo = executor.abrir(argumentos, ambiente, entrada=entrada is not None, saida=True)
+    if entrada is not None and processo.entrada is not None:
+        try:
+            processo.entrada.write(entrada)
+            processo.entrada.close()
+        except OSError as erro:
+            # O processo saiu antes de ler a entrada: o código de saída diz por quê.
+            if not pipe_fechado(erro):
+                raise
+    saida = processo.saida.read() if processo.saida is not None else b""
+    codigo = processo.esperar()
+    if codigo != 0:
+        raise FalhaNaEtapa(etapa, descrever_falha(processo, codigo))
+    return saida
