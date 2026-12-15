@@ -72,7 +72,7 @@ Entrega de ponta a ponta: no CI, cada uma das quatro imagens faz o backup de um 
 - [x] `tests/ponta_a_ponta/`: a origem com dados conhecidos, o versitygw, as chaves pelo `age-keygen` da imagem, o bucket pelo `rclone` da imagem, o backup com código 0, o objeto com o nome do padrão e o cabeçalho `age-encryption.org/v1`, o bloco do README contra um Postgres novo e as contagens iguais; a major diferente com código 1 e o bucket vazio; contêineres com rótulo, removidos pelo nome. — RF-03, RF-07, RF-11, RF-12, RF-13, ADR-12, ADR-15
 - [x] `.github/workflows/ci.yml`: job `Ponta a ponta (pgNN)`, matriz 16 a 19, e o Trivy sobre a imagem construída, reprovando em severidade alta ou crítica com correção; Action por SHA e permissões mínimas. — RF-12, RF-13, RNF-04
 - [x] `.github/dependabot.yml`: blocos `docker` de `docker/pg16` a `docker/pg19`, com o `cooldown` de 7 dias. — RNF-04
-- [ ] Portão de qualidade, zizmor (`GH_TOKEN=$(gh auth token) uvx --exclude-newer "7 days" zizmor .github/workflows`) e o job de ponta a ponta verde nas quatro majors. — 
+- [x] Portão de qualidade, zizmor (`GH_TOKEN=$(gh auth token) uvx --exclude-newer "7 days" zizmor .github/workflows`) e o job de ponta a ponta verde nas quatro majors. — 227 passed, 3 skipped (o 0700, só em POSIX, e os 2 do ponta a ponta, fora do job dele); ruff, ruff format e mypy verdes; zizmor sem achados; `Ponta a ponta (pg16)` a `(pg19)` verdes no CI, de 71 a 86 s cada, Trivy incluído
 
 ## Etapa 4 — Documentação do backup
 
