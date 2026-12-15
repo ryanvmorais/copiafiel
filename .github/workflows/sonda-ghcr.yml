@@ -1,0 +1,47 @@
+# Sonda temporária: mede como o GHCR responde ao `skopeo inspect` de uma tag num pacote que ainda
+# não existe, com o login feito pelo GITHUB_TOKEN com packages: write, como no job publicar. Só lê:
+# nada é enviado ao registro. Este pull request é fechado sem merge depois da medida.
+name: Sonda do GHCR
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/sonda-ghcr.yml
+
+permissions:
+  contents: read
+
+jobs:
+  sonda:
+    name: Sonda do GHCR
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: write # o mesmo token do job publicar; nenhum passo envia nada
+    steps:
+      - name: Mostra a versão do skopeo
+        run: skopeo --version
+
+      - name: Entra no GHCR
+        env:
+          TOKEN: ${{ github.token }}
+          USUARIO: ${{ github.actor }}
+        run: skopeo login ghcr.io --username "$USUARIO" --password-stdin <<< "$TOKEN"
+
+      # O pacote do repositório ainda não existe; a tag de um pacote público que existe é o
+      # controle (o código 2 do manifest unknown).
+      - name: Lê as tags
+        run: |
+          for referencia in ghcr.io/ryanvmorais/copiafiel:1.0.0-pg17 \
+            ghcr.io/astral-sh/uv:tag-que-nao-existe; do
+            set +e
+            skopeo inspect --no-tags --format '{{.Digest}}' "docker://${referencia}"
+            codigo=$?
+            set -e
+            echo "codigo=${codigo} ${referencia}"
+          done
+
+      - name: Sai do GHCR
+        if: always()
+        run: skopeo logout --all
