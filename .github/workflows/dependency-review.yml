@@ -1,0 +1,65 @@
+# Revisão de dependências em pull request: falha quando o PR acrescenta ou sobe uma dependência com
+# vulnerabilidade conhecida de severidade alta ou crítica. Lê o grafo de dependências que o GitHub
+# monta a partir do uv.lock, sem instalar nada. O pip-audit.yml semanal cobre o que já está no lock;
+# este cobre o que o PR está para acrescentar.
+#
+# Não entra nos checks obrigatórios da main: uma CVE publicada depois de o PR abrir não pode travar
+# o PR que a corrige. Em repositório privado sem GitHub Code Security (plano Free), a revisão não está
+# disponível e é pulada pelo job `visibilidade`.
+name: Dependency review
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  visibilidade:
+    name: Visibilidade do repositório
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      publico: ${{ steps.consulta.outputs.publico }}
+    steps:
+      # A mesma consulta do codeql.yml: a API responde em qualquer gatilho.
+      - name: Consulta a visibilidade pela API
+        id: consulta
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          visibilidade="$(gh api "repos/${GITHUB_REPOSITORY}" --jq .visibility)"
+          echo "Visibilidade: ${visibilidade}"
+          case "${visibilidade}" in
+            public) echo "publico=true" >> "${GITHUB_OUTPUT}" ;;
+            private | internal) echo "publico=false" >> "${GITHUB_OUTPUT}" ;;
+            *)
+              echo "::error::Visibilidade inesperada: a análise não pode ser pulada sem certeza."
+              exit 1
+              ;;
+          esac
+
+  revisao:
+    name: Dependency review
+    needs: visibilidade
+    if: needs.visibilidade.outputs.publico == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - name: Baixa o código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nenhum passo seguinte precisa do token do GitHub; ele não fica no disco.
+          persist-credentials: false
+
+      - name: Revisa as mudanças de dependência
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          # O padrão da Action é só `runtime`; as ferramentas do grupo dev também rodam no CI.
+          fail-on-scopes: runtime, development, unknown

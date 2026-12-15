@@ -1,0 +1,5 @@
+# Configuração dos formulários de issue: lida pelo GitHub.
+# Sem issue em branco: os dois formulários cobrem bug e ideia. Sem link de vulnerabilidade aqui:
+# com o relato privado ligado e um SECURITY.md, o GitHub já põe "Report a security vulnerability"
+# no seletor, e um link próprio apareceria duplicado.
+blank_issues_enabled: false

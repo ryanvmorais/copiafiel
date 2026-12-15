@@ -1,0 +1,4 @@
+# Normaliza o fim de linha: LF no repositório e no checkout, em qualquer sistema. Importa no
+# Windows (autocrlf), onde um CR em `.sh`, no hook de `.githooks/` ou num script copiado para a
+# imagem quebra a execução.
+* text=auto eol=lf

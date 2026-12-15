@@ -1,0 +1,59 @@
+# Formulário de bug: lido pelo GitHub ao abrir uma issue nova.
+# O PR que corrige fecha a issue com "Closes #N".
+name: "Relatar um bug"
+description: "Algo no Cópia Fiel não funciona como deveria"
+labels:
+  - "bug"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Obrigado por relatar. Uma vulnerabilidade no próprio Cópia Fiel (por exemplo, um
+        dump que chegue ao bucket sem cifra) **não** é issue
+        pública: relate em privado, como explica o [SECURITY.md](https://github.com/ryanvmorais/copiafiel/blob/main/SECURITY.md).
+
+        Não cole a URL de conexão do banco, chave de acesso, chave do age nem dado do seu banco.
+        Corte do log só a parte que mostra o erro.
+
+  - type: textarea
+    id: o-que-acontece
+    attributes:
+      label: "O que acontece"
+      description: "O comportamento errado que você viu: um backup que falha, uma restauração que não confere, um comando que não roda."
+    validations:
+      required: true
+
+  - type: textarea
+    id: o-que-deveria
+    attributes:
+      label: "O que deveria acontecer"
+    validations:
+      required: true
+
+  - type: textarea
+    id: como-reproduzir
+    attributes:
+      label: "Como reproduzir"
+      description: "A tag da imagem, a versão do Postgres, o destino (R2, B2, S3) e o trecho do log."
+      placeholder: |
+        1. Clonei o repositório e rodei `uv sync`
+        2. Rodei `uv run pytest`
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: ambiente
+    attributes:
+      label: "Ambiente"
+      description: "Opcional. Sistema operacional, versão do Python e do uv (`uv --version`), commit."
+
+  - type: checkboxes
+    id: confirmacoes
+    attributes:
+      label: "Antes de enviar"
+      options:
+        - label: "Li o [CONTRIBUTING.md](https://github.com/ryanvmorais/copiafiel/blob/main/CONTRIBUTING.md)."
+          required: true
+        - label: "Não é um problema de segurança (esse vai em privado, pelo SECURITY.md)."
+          required: true

@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+#
+# Hook de pre-commit do Git (versionado): o portão de qualidade do projeto.
+#
+# Roda a mesma sequência do CI em modo de CONFERÊNCIA (não altera nenhum arquivo: a formatação
+# acontece durante a edição, com `uv run ruff format .`). Qualquer passo que falhe aborta o commit.
+#
+# Ativação (uma vez por clone):
+#     git config core.hooksPath .githooks
+#
+# Requer: uv no PATH (o `uv run` sincroniza o ambiente a partir do uv.lock).
+
+set -euo pipefail
+
+#######################################
+# Roda um passo do portão, anunciando-o antes.
+# Arguments:
+#   O rótulo do passo, depois o comando e os argumentos dele.
+# Outputs:
+#   O rótulo na saída padrão, depois a saída do próprio comando.
+# Returns:
+#   O código de saída do comando (diferente de zero aborta o hook, por causa do `set -e`).
+#######################################
+passo() {
+  local rotulo
+  rotulo="$1"
+  shift
+  echo "[pre-commit] ${rotulo}..."
+  "$@"
+}
+
+# Roda o portão do CI, na ordem, em modo de conferência.
+main() {
+  passo "ruff check" uv run ruff check .
+  passo "ruff format --check" uv run ruff format --check --quiet .
+  passo "mypy" uv run mypy
+  passo "pytest" uv run pytest -q --cov --cov-report=term-missing:skip-covered
+  echo "[pre-commit] OK."
+}
+
+main "$@"

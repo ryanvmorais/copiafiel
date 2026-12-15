@@ -1,0 +1,55 @@
+# Atualizações de versão do Dependabot, consumidas pelo GitHub (sem CI próprio).
+# Abre PRs de rotina numa agenda. São separadas das atualizações de segurança do Dependabot (que
+# seguem os alertas, ligadas no repositório e sem arquivo de configuração); essas continuam rodando
+# de qualquer jeito.
+# Agenda: domingo, 09:00 (America/Sao_Paulo). Cada ecossistema abre um único PR com as subidas de
+# minor e patch; uma major fica no próprio PR.
+# Cooldown: uma versão nova espera 7 dias antes de o Dependabot propô-la, para que uma versão que
+# quebra o projeto no primeiro dia (ou que foi sequestrada) não vire pull request; as atualizações
+# de segurança ignoram o cooldown.
+version: 2
+updates:
+  # Ferramentas de desenvolvimento (o pacote não tem dependência de runtime): as diretas
+  # vêm do pyproject.toml, e o grafo fica travado no uv.lock.
+  - package-ecosystem: "uv"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "sunday"
+      time: "09:00"
+      timezone: "America/Sao_Paulo"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"
+      prefix-development: "chore(deps-dev)"
+    labels:
+      - "dependencies"
+    cooldown:
+      default-days: 7
+    groups:
+      uv-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  # GitHub Actions fixadas por SHA em .github/workflows/: o Dependabot sobe o SHA e o comentário
+  # da versão juntos.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "sunday"
+      time: "09:00"
+      timezone: "America/Sao_Paulo"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(ci)"
+    labels:
+      - "dependencies"
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"
