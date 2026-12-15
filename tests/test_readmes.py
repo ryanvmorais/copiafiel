@@ -3,10 +3,10 @@ Testes que mantêm o README em inglês com a mesma forma do README em português
 
 O ``README.en.md`` é tradução, e tradução deriva: uma seção acrescentada ao ``README.md`` que
 ninguém levou ao inglês deixa quem lê essa versão com um retrato antigo do projeto.
-Os testes comparam estrutura, nunca texto: a sequência dos títulos, o
-link de troca de idioma e os arquivos do repositório para onde os links relativos apontam. A
-exceção é o bloco de recuperação, que é código e não tradução: o teste de ponta a ponta roda o do
-``README.md``, e o do ``README.en.md`` precisa ser idêntico.
+Os testes comparam estrutura, nunca texto: a sequência dos títulos, o número de linhas de cada
+tabela, o link de troca de idioma e os arquivos do repositório para onde os links relativos
+apontam. A exceção é o bloco de recuperação, que é código e não tradução: o teste de ponta a
+ponta roda o do ``README.md``, e o do ``README.en.md`` precisa ser idêntico.
 Isolamento: só os dois READMEs e a existência dos arquivos que eles linkam são lidos. Sem um dos
 dois, os testes falham com o nome do que falta.
 """
@@ -76,6 +76,30 @@ def _niveis(caminho: Path) -> list[int]:
     return [len(m.group(1)) for m in achados if m]
 
 
+def _linhas_das_tabelas(caminho: Path) -> list[int]:
+    """
+    Conta as linhas de cada tabela de um README, em ordem.
+
+    Args:
+        caminho (Path): O arquivo Markdown.
+
+    Returns:
+        list[int]: Por tabela, o número de linhas com ``|`` no início, cabeçalho e separador
+        incluídos; uma linha de outro tipo fecha a tabela.
+    """
+    contagens: list[int] = []
+    dentro = False
+    for linha in _fora_dos_blocos(caminho):
+        if linha.startswith("|"):
+            if not dentro:
+                contagens.append(0)
+                dentro = True
+            contagens[-1] += 1
+        else:
+            dentro = False
+    return contagens
+
+
 def _links_relativos(caminho: Path) -> list[str]:
     """
     Lista os destinos de link que apontam para dentro do repositório.
@@ -102,6 +126,17 @@ def test_os_dois_readmes_existem() -> None:
 
 def test_os_dois_readmes_tem_os_mesmos_titulos_na_mesma_ordem() -> None:
     assert _niveis(_INGLES) == _niveis(_PORTUGUES)
+
+
+def test_as_tabelas_tem_o_mesmo_numero_de_linhas_nos_dois_idiomas() -> None:
+    # Uma variável ou um código de saída acrescentado só num idioma muda a contagem da tabela.
+    portugues = _linhas_das_tabelas(_PORTUGUES)
+
+    # Controle positivo: o README tem tabelas (variáveis, códigos de saída, provedores), e cada
+    # uma tem ao menos o cabeçalho, o separador e uma linha.
+    assert len(portugues) >= 3
+    assert min(portugues) >= 3
+    assert _linhas_das_tabelas(_INGLES) == portugues
 
 
 def test_cada_readme_linka_o_outro_nas_primeiras_linhas() -> None:
