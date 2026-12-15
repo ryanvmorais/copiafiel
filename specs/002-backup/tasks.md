@@ -39,13 +39,13 @@ Bloqueada por: Etapa 0.
 
 Entrega de ponta a ponta: com processos falsos, `copiafiel backup` confere a major, gera o dump, cifra, envia com o nome único e sai com 0, ou com 1 na falha de qualquer etapa, sem deixar arquivo para trás.
 
-- [ ] `copiafiel/origem.py`: conferência da major (`SHOW server_version_num` contra `pg_dump --version`) com a mensagem que nomeia `copiafiel:pgNN`. — RF-03, ADR-4
-- [ ] `copiafiel/origem.py`: `pg_dump --format=custom` do banco da URL, sem os globais. — RF-04
-- [ ] `copiafiel/backup.py` (validação das chaves): cifrar uma entrada vazia com as chaves de `AGE_RECIPIENTS` antes de conectar ao banco; erro aponta a posição da chave. — RF-06, ADR-13
-- [ ] `copiafiel/envio.py`: nome do objeto (`<prefixo><banco>/<data>-<6 hex>.pgNN.dump.age`, com o filtro do nome do banco) e `rclone copyto` com `--s3-no-check-bucket`, `--no-check-dest` e `--s3-no-head`. — RF-07, ADR-8
-- [ ] `copiafiel/backup.py`: diretório da execução (`0700`), `pg_dump` ligado ao `age`, envio, log com os totais, `Resultado`, códigos 0 e 1, limpeza no `finally`. — RF-01, RF-07, RF-08, RF-09, RNF-03, ADR-10
-- [ ] `tests/test_backup.py`: caminho feliz; falha de cada processo (código 1, log com a etapa e "nada enviado"); major diferente antes do dump; chave inválida antes de conectar; nenhum segredo no log nem nos argumentos (controle positivo: a senha no `PGPASSWORD` do `pg_dump` e as chaves no ambiente do `rclone`); diretório vazio depois de cada desfecho (controle positivo: o arquivo cifrado existia na hora do envio); nenhum `delete`, `deletefile`, `purge` nem `sync` (controle positivo: houve `copyto`). — RF-01, RF-03, RF-06, RF-07, RF-08, RF-09, RF-10, RF-13
-- [ ] Portão de qualidade. — 
+- [x] `copiafiel/origem.py`: conferência da major (`SHOW server_version_num` contra `pg_dump --version`) com a mensagem que nomeia `copiafiel:pgNN`. — RF-03, ADR-4
+- [x] `copiafiel/origem.py`: `pg_dump --format=custom` do banco da URL, sem os globais. — RF-04
+- [x] `copiafiel/backup.py` (validação das chaves): cifrar uma entrada vazia com as chaves de `AGE_RECIPIENTS` antes de conectar ao banco; erro aponta a posição da chave. — RF-06, ADR-13
+- [x] `copiafiel/envio.py`: nome do objeto (`<prefixo><banco>/<data>-<6 hex>.pgNN.dump.age`, com o filtro do nome do banco) e `rclone copyto` com `--s3-no-check-bucket`, `--no-check-dest` e `--s3-no-head`. — RF-07, ADR-8
+- [x] `copiafiel/backup.py`: diretório da execução (`0700`), `pg_dump` ligado ao `age`, envio, log com os totais, `Resultado`, códigos 0 e 1, limpeza no `finally`. — RF-01, RF-07, RF-08, RF-09, RNF-03, ADR-10
+- [x] `tests/test_backup.py`: caminho feliz; falha de cada processo (código 1, log com a etapa e "nada enviado"); major diferente antes do dump; chave inválida antes de conectar; nenhum segredo no log nem nos argumentos (controle positivo: a senha no `PGPASSWORD` do `pg_dump` e as chaves no ambiente do `rclone`); diretório vazio depois de cada desfecho (controle positivo: o arquivo cifrado existia na hora do envio); nenhum `delete`, `deletefile`, `purge` nem `sync` (controle positivo: houve `copyto`). — RF-01, RF-03, RF-06, RF-07, RF-08, RF-09, RF-10, RF-13
+- [x] Portão de qualidade. — 196 passed, 1 skipped (o 0700, só em POSIX); ruff, ruff format e mypy verdes
 
 ## Etapa 2 — Prova de restauração
 
