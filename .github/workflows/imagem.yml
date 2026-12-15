@@ -1,6 +1,6 @@
 # Imagem de cada major (16 a 19), construída uma vez como arquivo OCI. Workflow reutilizável,
-# chamado pelo ci.yml: quem chama decide por quanto tempo o artefato fica guardado, e a
-# concorrência é a de quem chama. Por major, nesta ordem:
+# chamado pelo ci.yml (1 dia de artefato) e pelo publicacao.yml (7 dias): quem chama decide por
+# quanto tempo o artefato fica guardado, e a concorrência é a de quem chama. Por major, nesta ordem:
 #   1. constrói com o buildx num arquivo OCI, com os rótulos org.opencontainers.image.* e sem a
 #      proveniência e o SBOM do próprio buildx, que virariam um índice com mais de um manifesto
 #   2. carrega o arquivo no Docker e confere que a imagem carregada tem o digest do arquivo

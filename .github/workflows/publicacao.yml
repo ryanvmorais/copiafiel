@@ -1,0 +1,200 @@
+# Publicação das quatro imagens (16 a 19) no GHCR, a partir de uma tag de versão vX.Y.Z. Nada mais
+# dispara este workflow: nem branch, nem pull request, nem execução à mão. Três jobs, nesta ordem:
+#   conferir   a tag é vX.Y.Z, a versão do pyproject.toml e do copiafiel/__init__.py é a mesma, e o
+#              commit está na main (scripts/publicacao.py conferir); uma recusa para tudo antes da
+#              construção
+#   imagem     pelo imagem.yml, como no CI: constrói cada major como arquivo OCI, faz um backup real
+#              e o recupera, varre com o Trivy e gera o SBOM; o artefato fica 7 dias, o prazo para
+#              retomar a publicação reexecutando os jobs que falharam
+#   publicar   o único job com escrita: envia as quatro tags X.Y.Z-pgNN dos arquivos testados, atesta
+#              a proveniência e o SBOM de cada digest e só então move as tags pgNN
+# Uma major que falha em qualquer passo do imagem deixa o publicar sem rodar: nenhuma imagem da
+# versão é enviada, e nenhuma pgNN se move.
+name: Publicação
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+# Só leitura por padrão; a escrita no registro e a atestação ficam só no publicar.
+permissions:
+  contents: read
+
+# Uma publicação por vez, e nenhuma é cancelada no meio: a seguinte espera a anterior terminar.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  conferir:
+    name: Confere a tag
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Baixa o código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # O histórico inteiro traz a origin/main, contra a qual o commit da tag é conferido.
+          fetch-depth: 0
+          # Nenhum passo seguinte precisa do token do GitHub; ele não fica no disco.
+          persist-credentials: false
+
+      - name: Instala o uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          # O uv mais novo entre os que esta versão da Action traz com checksum: ele sobe junto
+          # com o SHA acima, depois da mesma espera de 7 dias do Dependabot.
+          version: latest-known
+          # O script só usa a biblioteca padrão: não há dependência a guardar nem a restaurar.
+          enable-cache: false
+
+      - name: Confere a tag, a versão e o commit
+        env:
+          REF: ${{ github.ref }}
+        run: uv run --no-project scripts/publicacao.py conferir --ref "$REF"
+
+  imagem:
+    needs: conferir
+    uses: $/.github/workflows/imagem.yml
+    with:
+      retencao: 7
+
+  publicar:
+    name: Publica no GHCR
+    needs: imagem
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    # As permissões de escrita do workflow ficam só aqui.
+    permissions:
+      contents: read
+      packages: write # enviar as imagens e as atestações ao GHCR
+      id-token: write # pedir o certificado do Sigstore que assina as atestações
+      attestations: write # gravar as atestações no repositório, para o gh attestation verify
+    env:
+      REGISTRO: ghcr.io/ryanvmorais/copiafiel
+    steps:
+      - name: Baixa o código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nenhum passo seguinte precisa do token no git; ele não fica no disco.
+          persist-credentials: false
+
+      - name: Instala o uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          # O uv mais novo entre os que esta versão da Action traz com checksum: ele sobe junto
+          # com o SHA acima, depois da mesma espera de 7 dias do Dependabot.
+          version: latest-known
+          # O script só usa a biblioteca padrão: não há dependência a guardar nem a restaurar.
+          enable-cache: false
+
+      # Os quatro arquivos OCI e os SBOMs que o imagem testou neste run, numa pasta só.
+      - name: Baixa os arquivos OCI
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: imagem-pg*
+          path: artefatos
+          merge-multiple: true
+
+      # O skopeo é o da imagem do runner (ADR-3): a versão no log mostra quando ela muda.
+      - name: Mostra a versão do skopeo
+        run: skopeo --version
+
+      # O token do próprio run, sem segredo cadastrado; ele entra pela entrada padrão, nunca pela
+      # linha de comando.
+      - name: Entra no GHCR
+        env:
+          TOKEN: ${{ github.token }}
+          USUARIO: ${{ github.actor }}
+        run: skopeo login ghcr.io --username "$USUARIO" --password-stdin <<< "$TOKEN"
+
+      # Lê as quatro tags antes de enviar qualquer uma: uma com outro digest falha sem enviar nada,
+      # e uma com o mesmo digest fica como está (a retomada). Os digests saem como pgNN.
+      - name: Envia as tags da versão
+        id: enviar
+        run: |
+          uv run --no-project scripts/publicacao.py enviar --registro "$REGISTRO" \
+            --artefatos artefatos --saida "$GITHUB_OUTPUT"
+
+      # Dois passos por major, a proveniência e o SBOM, gravados no registro ao lado da imagem.
+      # Os storage records só existem em repositório de organização; aqui não há o que criar.
+      - name: Atesta a proveniência (pg16)
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.REGISTRO }}
+          subject-digest: ${{ steps.enviar.outputs.pg16 }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Atesta o SBOM (pg16)
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.REGISTRO }}
+          subject-digest: ${{ steps.enviar.outputs.pg16 }}
+          sbom-path: artefatos/sbom-pg16.spdx.json
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Atesta a proveniência (pg17)
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.REGISTRO }}
+          subject-digest: ${{ steps.enviar.outputs.pg17 }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Atesta o SBOM (pg17)
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.REGISTRO }}
+          subject-digest: ${{ steps.enviar.outputs.pg17 }}
+          sbom-path: artefatos/sbom-pg17.spdx.json
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Atesta a proveniência (pg18)
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.REGISTRO }}
+          subject-digest: ${{ steps.enviar.outputs.pg18 }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Atesta o SBOM (pg18)
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.REGISTRO }}
+          subject-digest: ${{ steps.enviar.outputs.pg18 }}
+          sbom-path: artefatos/sbom-pg18.spdx.json
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Atesta a proveniência (pg19)
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.REGISTRO }}
+          subject-digest: ${{ steps.enviar.outputs.pg19 }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Atesta o SBOM (pg19)
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.REGISTRO }}
+          subject-digest: ${{ steps.enviar.outputs.pg19 }}
+          sbom-path: artefatos/sbom-pg19.spdx.json
+          push-to-registry: true
+          create-storage-record: false
+
+      # Só com as quatro versões enviadas e atestadas: uma pgNN nunca aponta uma imagem sem
+      # atestação.
+      - name: Move as tags pgNN
+        run: uv run --no-project scripts/publicacao.py mover --registro "$REGISTRO"
+
+      # A credencial do skopeo fica num arquivo do runner; sai dele mesmo quando um passo falha. O
+      # --all não falha quando o login nem chegou a acontecer.
+      - name: Sai do GHCR
+        if: always()
+        run: skopeo logout --all
