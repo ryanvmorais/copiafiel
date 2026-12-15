@@ -6,11 +6,14 @@ subcomando sai com 0, ou com 1 e uma mensagem que nomeia o problema. Usa só a b
 
 Subcomandos::
 
+    uv run --no-project scripts/publicacao.py conferir --ref refs/tags/v1.2.3
     uv run --no-project scripts/publicacao.py rotulos --revisao <sha> --major 17
     uv run --no-project scripts/publicacao.py digest --arquivo copiafiel-pg17.tar
     uv run --no-project scripts/publicacao.py enviar --registro <nome> --artefatos <pasta>
     uv run --no-project scripts/publicacao.py mover --registro <nome>
 
+``conferir`` decide se uma ref publica: só a tag ``vX.Y.Z``, com a mesma versão no
+``pyproject.toml`` e no ``copiafiel/__init__.py``, num commit da ``main``; imprime a versão.
 ``rotulos`` imprime os rótulos ``org.opencontainers.image.*`` da imagem, um ``chave=valor`` por
 linha, lidos do ``pyproject.toml``. ``digest`` imprime o digest do único manifesto de um arquivo
 OCI, o mesmo que o registro vai mostrar, e recusa um índice com mais de um manifesto ou com outra
@@ -28,6 +31,7 @@ ensaio, que só fala HTTP.
 from __future__ import annotations
 
 import argparse
+import ast
 import io
 import json
 import re
@@ -73,6 +77,19 @@ REGISTRO: Final = re.compile(r"[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)+")
 
 # O que uma tag aceita (a especificação de distribuição da OCI), para a versão que vai nela.
 TAG: Final = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}")
+
+# A ref de uma tag de versão: `refs/tags/vX.Y.Z`, com três números sem zero à esquerda. Uma
+# pré-versão (`v1.0.0-rc.1`), uma versão curta (`v1.0`) e uma branch não publicam.
+REF_DE_VERSAO: Final = re.compile(
+    r"refs/tags/v((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))"
+)
+
+# A main como o checkout com o histórico completo a traz; só um commit dela publica.
+MAIN: Final = "refs/remotes/origin/main"
+
+# O código com que o `git merge-base --is-ancestor` diz que o commit não está na branch; um erro
+# do git (ref ausente, pasta que não é repositório) sai com outro.
+GIT_FORA_DA_BRANCH: Final = 1
 
 # O código com que o `skopeo inspect` diz que a imagem não existe no registro; erro de rede, de
 # credencial ou de argumento sai com 1.
@@ -121,6 +138,87 @@ def executar_processo(argumentos: Sequence[str]) -> Resultado:
         list(argumentos), capture_output=True, text=True, encoding="utf-8", check=False
     )
     return Resultado(processo.returncode, processo.stdout, processo.stderr)
+
+
+# ---------------------------------------------------------------------------
+# Conferência da tag
+# ---------------------------------------------------------------------------
+
+
+def versao_do_pacote(raiz: Path) -> str:
+    """
+    Lê o ``__version__`` do ``copiafiel/__init__.py`` sem importar o pacote.
+
+    Args:
+        raiz (Path): A raiz do repositório.
+
+    Returns:
+        str: A versão.
+
+    Raises:
+        ErroDePublicacao: O arquivo falta, não é Python ou não atribui um texto ao ``__version__``.
+    """
+    caminho = raiz / "copiafiel" / "__init__.py"
+    try:
+        arvore = ast.parse(caminho.read_text(encoding="utf-8"))
+    except (OSError, SyntaxError, ValueError) as erro:
+        raise ErroDePublicacao(f"não deu para ler o copiafiel/__init__.py: {erro}") from erro
+    for no in arvore.body:
+        if (
+            isinstance(no, ast.Assign)
+            and any(isinstance(alvo, ast.Name) and alvo.id == "__version__" for alvo in no.targets)
+            and isinstance(no.value, ast.Constant)
+            and isinstance(no.value.value, str)
+        ):
+            return no.value.value
+    raise ErroDePublicacao("o copiafiel/__init__.py não atribui um texto ao __version__")
+
+
+def conferir(executar: Executar, raiz: Path, ref: str) -> str:
+    """
+    Confere que uma ref publica: a tag ``vX.Y.Z``, com a mesma versão no código, num commit da main.
+
+    Args:
+        executar (Executar): Roda o ``git``.
+        raiz (Path): A raiz do repositório, com o commit da tag no ``HEAD``.
+        ref (str): A ref que disparou o workflow, como ``refs/tags/v1.2.3``.
+
+    Returns:
+        str: A versão ``X.Y.Z`` da tag.
+
+    Raises:
+        ErroDePublicacao: A ref não é uma tag ``vX.Y.Z``, a versão do ``pyproject.toml`` ou do
+            ``copiafiel/__init__.py`` é outra, ou o commit não está na ``main``.
+    """
+    achado = REF_DE_VERSAO.fullmatch(ref)
+    if achado is None:
+        raise ErroDePublicacao(
+            f"a ref {ref!r} não é uma tag de versão vX.Y.Z; só uma tag assim publica"
+        )
+    versao = achado[1]
+    tag = ref.removeprefix("refs/tags/")
+    # As duas leituras vêm antes da comparação: a recusa nomeia todos os arquivos divergentes.
+    no_codigo = {
+        "pyproject.toml": ler_projeto(raiz).get("version"),
+        "copiafiel/__init__.py": versao_do_pacote(raiz),
+    }
+    divergentes = [
+        f"o {arquivo} tem {achada!r}" for arquivo, achada in no_codigo.items() if achada != versao
+    ]
+    if divergentes:
+        raise ErroDePublicacao(
+            f"a tag {tag} publica a versão {versao}, mas " + " e ".join(divergentes)
+        )
+    resultado = executar(["git", "-C", str(raiz), "merge-base", "--is-ancestor", "HEAD", MAIN])
+    if resultado.codigo == GIT_FORA_DA_BRANCH:
+        raise ErroDePublicacao(
+            f"o commit da tag {tag} não está na main; só um commit da main é publicado"
+        )
+    if resultado.codigo != 0:
+        raise ErroDePublicacao(
+            f"não deu para conferir se o commit da tag {tag} está na main: {_falha(resultado)}"
+        )
+    return versao
 
 
 # ---------------------------------------------------------------------------
@@ -536,11 +634,14 @@ def _analisador() -> argparse.ArgumentParser:
     Monta o analisador da linha de comando, com um subcomando por passo.
 
     Returns:
-        argparse.ArgumentParser: Com os subcomandos ``rotulos``, ``digest``, ``enviar`` e
-            ``mover``.
+        argparse.ArgumentParser: Com os subcomandos ``conferir``, ``rotulos``, ``digest``,
+            ``enviar`` e ``mover``.
     """
     analisador = argparse.ArgumentParser(description="Passos da publicação das imagens.")
     subcomandos = analisador.add_subparsers(dest="subcomando", required=True)
+
+    conferir_ = subcomandos.add_parser("conferir", help="confere se a tag de versão publica")
+    conferir_.add_argument("--ref", required=True, help="a ref do evento, como refs/tags/v1.2.3")
 
     rotulos_ = subcomandos.add_parser("rotulos", help="imprime os rótulos OCI da imagem")
     rotulos_.add_argument("--revisao", required=True, help="o SHA completo do commit construído")
@@ -597,16 +698,18 @@ def main(
 
     Args:
         argv (Sequence[str] | None): Os argumentos; ``None`` para os da linha de comando.
-        raiz (Path): A raiz do repositório, onde estão o ``pyproject.toml`` e as pastas
-            ``docker/pgNN``; os testes passam outra.
-        executar (Executar): Roda o ``skopeo``; os testes passam um falso.
+        raiz (Path): A raiz do repositório, onde estão o ``pyproject.toml``, o pacote e as
+            pastas ``docker/pgNN``; os testes passam outra.
+        executar (Executar): Roda o ``git`` e o ``skopeo``; os testes passam um falso.
 
     Returns:
         int: ``0`` com o passo feito, ``1`` com o problema impresso no erro padrão.
     """
     argumentos = _analisador().parse_args(argv)
     try:
-        if argumentos.subcomando == "rotulos":
+        if argumentos.subcomando == "conferir":
+            print(conferir(executar, raiz, argumentos.ref))
+        elif argumentos.subcomando == "rotulos":
             calculados = rotulos(ler_projeto(raiz), argumentos.revisao, argumentos.major)
             for chave, valor in calculados.items():
                 print(f"{chave}={valor}")
