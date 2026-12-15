@@ -30,11 +30,11 @@ Entrega de ponta a ponta: em todo pull request, cada major é construída uma ve
 
 - [x] `scripts/publicacao.py`: linha de comando com subcomandos e a função de execução injetada; `rotulos` (os cinco `org.opencontainers.image.*`, lidos do `pyproject.toml`) e `digest` (o manifesto do `index.json` do arquivo OCI, recusando mais de um). — RF-07, RNF-03, ADR-2, ADR-6
 - [x] `tests/test_publicacao.py`: os rótulos de uma versão e de uma major; o digest de um arquivo OCI montado com o `tarfile`; a recusa do índice com dois manifestos (controle positivo: o de um manifesto passa). — RF-07, RF-09, RNF-03
-- [ ] `.github/workflows/imagem.yml`: `workflow_call` com a retenção como entrada; matriz das quatro majors com `fail-fast: false` e só `contents: read`; `buildx` com `--provenance=false --sbom=false` e saída OCI; carga no Docker e conferência do digest; ponta a ponta; Trivy da varredura e Trivy do SBOM (`spdx-json`) sobre o arquivo; artefato `imagem-pgNN`. — RF-03, RF-06, RNF-03, ADR-1, ADR-2, ADR-5
-- [ ] `.github/workflows/ci.yml`: o job `ponta-a-ponta` vira a chamada do `imagem.yml`, com retenção de 1 dia. — ADR-1
+- [x] `.github/workflows/imagem.yml`: `workflow_call` com a retenção como entrada; matriz das quatro majors com `fail-fast: false` e só `contents: read`; `buildx` com `--provenance=false --sbom=false` e saída OCI; carga no Docker e conferência do digest; ponta a ponta; Trivy da varredura e Trivy do SBOM (`spdx-json`) sobre o arquivo; artefato `imagem-pgNN`. — RF-03, RF-06, RNF-03, ADR-1, ADR-2, ADR-5
+- [x] `.github/workflows/ci.yml`: o job `ponta-a-ponta` vira a chamada do `imagem.yml`, com retenção de 1 dia. — ADR-1
 - [x] `tests/test_workflows.py`: o `imagem.yml` sem permissão de escrita, com o `buildx` sem as atestações próprias e com o Trivy do SBOM sobre o arquivo OCI. — RF-03, RNF-01, RNF-03, ADR-11
-- [ ] Medida: a duração do CI de um pull request antes e depois, para as notas de implementação. — ADR-1
-- [ ] Portão de qualidade. —
+- [x] Medida: a duração do CI de um pull request antes e depois, para as notas de implementação. — ADR-1
+- [x] Portão de qualidade. — 253 passed; ruff, mypy e zizmor verdes; CI verde nas quatro majors
 
 ## Etapa 1 — Ensaio da publicação num registro local
 
