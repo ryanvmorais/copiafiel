@@ -4,18 +4,24 @@ A prova de restauração: o Postgres temporário, o ``pg_restore`` e a comparaç
 O Postgres temporário (ADR-5) nasce no diretório da execução, com a codificação e o locale da
 origem, sem porta TCP e com o socket nesse diretório, que só o próprio usuário abre; a
 durabilidade fica desligada, porque o dado é descartado no fim. O ``pg_restore`` lê o dump pela
-entrada padrão e para no primeiro erro. A prova passa só com a restauração sem erro e a contagem
-de cada tabela igual à da origem, contada no snapshot do dump.
+entrada padrão, com um papel sem superusuário, e para no primeiro erro. A prova passa só com a
+restauração sem erro e a contagem de cada tabela igual à da origem, contada no snapshot do dump.
 """
 
 from __future__ import annotations
 
 import os
 from collections import deque
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from copiafiel import origem
-from copiafiel.configuracao import BANCO_DA_PROVA, USUARIO_TEMPORARIO, Configuracao
+from copiafiel.configuracao import (
+    BANCO_DA_PROVA,
+    PAPEL_DA_PROVA,
+    USUARIO_TEMPORARIO,
+    Configuracao,
+)
 from copiafiel.processos import (
     LINHAS_GUARDADAS,
     Executor,
@@ -45,6 +51,9 @@ _LOG = "postgres.log"
 # O arquivo que o servidor cria ao subir e apaga ao parar.
 _PID = "postmaster.pid"
 
+# As variáveis da conexão padrão da libpq, que o servidor não herda.
+_CONEXAO = ("PGHOST", "PGUSER", "PGDATABASE")
+
 
 # ---------------------------------------------------------------------------
 # Tipos
@@ -67,6 +76,27 @@ class Temporario:
     dados: str
     log: str
     ambiente: dict[str, str]
+
+    def ambiente_do_servidor(self) -> dict[str, str]:
+        """
+        O ambiente do ``pg_ctl start``, que o servidor herda: sem a conexão padrão.
+
+        Sem ela, um cliente que rode dentro do servidor (o do ``dblink``, por exemplo) não tem o
+        socket nem o superusuário como padrão.
+
+        Returns:
+            dict[str, str]: o ambiente, sem ``PGHOST``, ``PGUSER`` e ``PGDATABASE``.
+        """
+        return {nome: valor for nome, valor in self.ambiente.items() if nome not in _CONEXAO}
+
+    def ambiente_da_prova(self) -> dict[str, str]:
+        """
+        O ambiente do ``pg_restore`` e da contagem: o mesmo, com o papel sem superusuário.
+
+        Returns:
+            dict[str, str]: o ambiente, com ``PGUSER`` no papel da prova.
+        """
+        return {**self.ambiente, "PGUSER": PAPEL_DA_PROVA}
 
 
 # ---------------------------------------------------------------------------
@@ -93,14 +123,25 @@ def preparar(configuracao: Configuracao, diretorio: str) -> Temporario:
     )
 
 
-def iniciar(executor: Executor, temporario: Temporario, locale: origem.Locale) -> None:
+def iniciar(
+    executor: Executor,
+    temporario: Temporario,
+    locale: origem.Locale,
+    extensoes: Sequence[str],
+) -> None:
     """
-    Cria o Postgres temporário com o locale da origem, sobe o servidor e cria o banco da prova.
+    Cria o Postgres temporário com o locale da origem, sobe o servidor e prepara o banco da prova.
+
+    O superusuário do temporário cria o papel sem superusuário que restaura e conta, o banco da
+    prova, que é desse papel, e as extensões da origem: o script de cada uma vem da imagem, e
+    roda num banco vazio, antes de qualquer conteúdo do dump. Assim a restauração passa também
+    com as extensões que só o superusuário cria, como a ``pg_stat_statements``.
 
     Args:
         executor (Executor): quem abre os processos.
         temporario (Temporario): os caminhos e o ambiente.
         locale (origem.Locale): a codificação e o locale do banco de origem.
+        extensoes (Sequence[str]): as extensões do schema ``public`` da origem.
 
     Raises:
         FalhaNaEtapa: o ``initdb`` (um locale que a imagem não tem, por exemplo), o ``pg_ctl`` ou
@@ -127,19 +168,28 @@ def iniciar(executor: Executor, temporario: Temporario, locale: origem.Locale) -
         rodar(
             executor,
             [PG_CTL, "start", f"--pgdata={temporario.dados}", f"--log={temporario.log}", "--wait"],
-            temporario.ambiente,
+            temporario.ambiente_do_servidor(),
             etapa=ETAPA,
         )
     except FalhaNaEtapa as falha:
         # O ``pg_ctl`` só diz que o servidor não subiu; o motivo está no log do servidor.
         raise FalhaNaEtapa(ETAPA, "\n".join([falha.mensagem, *_fim_do_log(temporario)])) from None
+    # Cada ``--command`` roda sozinho, na ordem: o ``CREATE DATABASE`` não aceita transação, e o
+    # ``\connect`` leva as extensões para o banco da prova.
+    comandos = [
+        f"--command=CREATE ROLE {PAPEL_DA_PROVA} LOGIN NOSUPERUSER BYPASSRLS",
+        f"--command=CREATE DATABASE {BANCO_DA_PROVA} OWNER {PAPEL_DA_PROVA} TEMPLATE template0",
+    ]
+    if extensoes:
+        comandos.append(f"--command=\\connect {BANCO_DA_PROVA}")
+        comandos.extend(
+            f"--command=CREATE EXTENSION IF NOT EXISTS {_identificador(nome)} "
+            "WITH SCHEMA public CASCADE"
+            for nome in extensoes
+        )
     rodar(
         executor,
-        [
-            *origem.PSQL_DE_UM_VALOR,
-            "--dbname=postgres",
-            f"--command=CREATE DATABASE {BANCO_DA_PROVA} TEMPLATE template0",
-        ],
+        [*origem.PSQL_DE_UM_VALOR, "--dbname=postgres", *comandos],
         temporario.ambiente,
         etapa=ETAPA,
     )
@@ -202,6 +252,20 @@ def _configurar(temporario: Temporario) -> None:
         arquivo.write("\n".join(linhas) + "\n")
 
 
+def _identificador(nome: str) -> str:
+    """
+    Põe um nome entre aspas duplas, como identificador do SQL, para o hífen de ``uuid-ossp``.
+
+    Args:
+        nome (str): o nome, já conferido pela sessão da origem: só letras, dígitos, ``_`` e
+            ``-``, sem aspas.
+
+    Returns:
+        str: o nome entre aspas.
+    """
+    return f'"{nome}"'
+
+
 def _fim_do_log(temporario: Temporario) -> list[str]:
     """
     As últimas linhas do log do servidor temporário.
@@ -226,10 +290,12 @@ def _fim_do_log(temporario: Temporario) -> list[str]:
 
 def abrir_restauracao(executor: Executor, temporario: Temporario) -> Processo:
     """
-    Abre o ``pg_restore`` no banco da prova, lendo o dump da entrada padrão.
+    Abre o ``pg_restore`` no banco da prova, com o papel sem superusuário, lendo o dump da entrada.
 
     Sem ``--no-owner`` e ``--no-privileges``, a restauração pararia nos papéis da origem, que o
-    temporário não tem.
+    temporário não tem. Os comentários e as publicações ficam de fora: o comentário de uma
+    extensão só o dono dela muda, uma publicação de todas as tabelas só o superusuário cria, e
+    nenhum dos dois guarda dados.
 
     Args:
         executor (Executor): quem abre o processo.
@@ -244,9 +310,13 @@ def abrir_restauracao(executor: Executor, temporario: Temporario) -> Processo:
             "--exit-on-error",
             "--no-owner",
             "--no-privileges",
+            "--no-comments",
+            "--no-publications",
+            "--no-subscriptions",
+            f"--username={PAPEL_DA_PROVA}",
             f"--dbname={BANCO_DA_PROVA}",
         ],
-        temporario.ambiente,
+        temporario.ambiente_da_prova(),
         entrada=True,
     )
 
@@ -273,6 +343,9 @@ def contar(executor: Executor, temporario: Temporario) -> origem.Contagem:
     """
     Conta as linhas de cada tabela do banco da prova, com a mesma consulta da origem.
 
+    Conta com o papel da prova, que é dono das tabelas restauradas e ignora a segurança por
+    linha (``BYPASSRLS``): vê as mesmas linhas que o superusuário veria.
+
     Args:
         executor (Executor): quem abre o processo.
         temporario (Temporario): o ambiente.
@@ -285,8 +358,8 @@ def contar(executor: Executor, temporario: Temporario) -> origem.Contagem:
     """
     saida = rodar(
         executor,
-        [*origem.PSQL_DE_UM_VALOR, "--quiet"],
-        temporario.ambiente,
+        [*origem.PSQL_DE_UM_VALOR, "--quiet", f"--username={PAPEL_DA_PROVA}"],
+        temporario.ambiente_da_prova(),
         etapa=ETAPA,
         entrada=(origem.CODIFICACAO_DO_CLIENTE + origem.CONTAR_TABELAS).encode(),
     )

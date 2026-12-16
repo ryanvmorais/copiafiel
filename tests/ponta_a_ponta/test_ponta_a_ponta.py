@@ -69,8 +69,13 @@ _REGIAO = "us-east-1"
 # O banco de origem; o nome vira a pasta do objeto no bucket.
 _BANCO = "loja"
 
-# Os dados conhecidos: dois schemas, chave estrangeira, índice, view materializada e acentos.
+# Os dados conhecidos: dois schemas, chave estrangeira, índice, view materializada e acentos; e
+# o que a prova, com o papel sem superusuário, precisa atravessar: uma extensão que só o
+# superusuário cria, uma tabela cuja política esconde tudo até do dono e uma publicação de todas
+# as tabelas.
 _DADOS = """
+CREATE EXTENSION pg_stat_statements;
+CREATE PUBLICATION todas FOR ALL TABLES;
 CREATE SCHEMA cadastro;
 CREATE SCHEMA vendas;
 CREATE TABLE cadastro.cliente (id integer PRIMARY KEY, nome text NOT NULL);
@@ -85,6 +90,11 @@ INSERT INTO cadastro.cliente
 INSERT INTO vendas.pedido SELECT g, g % 300 + 1, g * 1.5 FROM generate_series(1, 1200) AS g;
 CREATE MATERIALIZED VIEW vendas.total_por_cliente AS
     SELECT cliente_id, sum(valor) AS total FROM vendas.pedido GROUP BY cliente_id;
+CREATE TABLE cadastro.nota (id integer PRIMARY KEY, texto text NOT NULL);
+INSERT INTO cadastro.nota SELECT g, 'nota ' || g FROM generate_series(1, 40) AS g;
+ALTER TABLE cadastro.nota ENABLE ROW LEVEL SECURITY;
+ALTER TABLE cadastro.nota FORCE ROW LEVEL SECURITY;
+CREATE POLICY nenhuma ON cadastro.nota USING (false);
 """
 
 # O retrato de um banco: as contagens e o resumo dos nomes acentuados, uma linha por item.
@@ -92,6 +102,7 @@ _RETRATO = """
 SELECT 'cadastro.cliente', count(*)::text FROM cadastro.cliente
 UNION ALL SELECT 'vendas.pedido', count(*)::text FROM vendas.pedido
 UNION ALL SELECT 'vendas.total_por_cliente', count(*)::text FROM vendas.total_por_cliente
+UNION ALL SELECT 'cadastro.nota', count(*)::text FROM cadastro.nota
 UNION ALL SELECT 'md5 dos nomes', md5(string_agg(nome, ',' ORDER BY id)) FROM cadastro.cliente;
 """
 
@@ -100,6 +111,7 @@ _ESPERADO = {
     "cadastro.cliente": "300",
     "vendas.pedido": "1200",
     "vendas.total_por_cliente": "300",
+    "cadastro.nota": "40",
     "md5 dos nomes": hashlib.md5(
         ",".join(f"Cliente {g}: Conceição Ávila, açaí" for g in range(1, 301)).encode(),
         usedforsecurity=False,
