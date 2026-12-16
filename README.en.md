@@ -1,4 +1,4 @@
-# 🗄️ Cópia Fiel
+# <img align="absmiddle" alt="Cópia Fiel logo: a mold and the piece that fits into it" src="docs/images/copiafiel-postgres-backup-logo.svg" width="30"> Cópia Fiel
 
 [Português (Brasil)](README.md) · **English**
 

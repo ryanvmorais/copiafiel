@@ -1,0 +1,161 @@
+<!doctype html>
+<!--
+  Fonte da imagem social (copiafiel-postgres-backup-social-preview.png, 1280 x 640), a do cartão
+  do repositório no GitHub, que não a lê dos arquivos do repositório.
+
+  A marca pequena é a do SVG oficial (copiafiel-postgres-backup-logo.svg), e o fundo é a mesma
+  forma em escala grande: a origem é o molde, a cópia é a peça que encaixa nele. O `d` da marca
+  pequena é conferido por tests/test_marca.py.
+
+  Os números são os de uma execução real do teste de ponta a ponta (a carga `_DADOS` de
+  tests/ponta_a_ponta/test_ponta_a_ponta.py, imagem pg17), que imprimiu
+  "[prova] 3 tabelas, 1.540 linhas, contagens iguais à origem"; mudou a carga, mudam os números.
+
+  Para refazer, a partir da raiz do repositório (Chrome instalado; as fontes vêm do Google Fonts,
+  e o `system-ui` é o Segoe UI no Windows, onde o PNG foi gerado):
+    chrome --headless=new --hide-scrollbars --force-device-scale-factor=1 --window-size=1280,640 \
+      --virtual-time-budget=5000 \
+      --screenshot=docs/images/copiafiel-postgres-backup-social-preview.png \
+      file:///<raiz>/docs/images/copiafiel-postgres-backup-social-preview.html
+-->
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=1280" />
+    <title>Cópia Fiel: imagem social</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@700&family=JetBrains+Mono:wght@400;700&display=block"
+      rel="stylesheet"
+    />
+    <style>
+      body {
+        margin: 0;
+      }
+
+      .s {
+        position: relative;
+        width: 1280px;
+        height: 640px;
+        font-family: system-ui, "Segoe UI", sans-serif;
+        overflow: hidden;
+      }
+
+      .cf {
+        color: #2b3546;
+      }
+
+      .cf .fundo {
+        position: absolute;
+        inset: 0;
+      }
+
+      .cf p {
+        margin: 0;
+        position: absolute;
+      }
+
+      .cf-topo {
+        position: absolute;
+        left: 72px;
+        top: 56px;
+        display: flex;
+        gap: 16px;
+        align-items: center;
+        font: 700 36px/1 "IBM Plex Mono", monospace;
+        color: #1f2733;
+      }
+
+      .cf-lado {
+        position: absolute;
+        top: 150px;
+        width: 420px;
+      }
+
+      .cf-lado p {
+        position: static;
+      }
+
+      .cf-origem {
+        left: 72px;
+      }
+
+      .cf-copia {
+        left: 746px;
+        color: #0d4f25;
+      }
+
+      .cf .rot {
+        font: 600 24px/1.2 system-ui, "Segoe UI", sans-serif;
+        margin-bottom: 14px;
+      }
+
+      .cf .lin {
+        font: 400 22px/1.6 "JetBrains Mono", monospace;
+        white-space: pre;
+        opacity: 0.85;
+      }
+
+      .cf .tot {
+        font: 700 104px/1 "IBM Plex Mono", monospace;
+        margin-top: 22px;
+        letter-spacing: -2px;
+      }
+
+      .cf .un {
+        font: 600 22px/1.2 system-ui, sans-serif;
+        margin-top: 6px;
+      }
+
+      .cf-copia .tot {
+        color: #0f6b31;
+      }
+
+      .cf-frase {
+        left: 72px;
+        top: 520px;
+        width: 480px;
+        font: 400 24px/1.35 system-ui, "Segoe UI", sans-serif;
+        color: #3c4758;
+      }
+
+      .cf-prova {
+        left: 746px;
+        top: 536px;
+        font: 700 22px/1 "JetBrains Mono", monospace;
+        color: #0f6b31;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="s cf">
+      <svg class="fundo" viewBox="0 0 1280 640" width="1280" height="640" aria-hidden="true">
+        <rect width="1280" height="640" fill="#f7f8fa" />
+        <path d="M0 0H630V316A64 64 0 0 0 630 444V640H0Z" fill="#e2e6ed" />
+        <path d="M1280 0H650V316A64 64 0 0 0 650 444V640H1280Z" fill="#dbeee2" />
+      </svg>
+      <div class="cf-topo">
+        <svg viewBox="0 0 24 24" width="48" height="48" aria-hidden="true">
+          <path fill="#697991" fill-rule="evenodd" d="M2 5H10V8.5A3.5 3.5 0 0 0 10 15.5V19H2Z" />
+          <path fill="#138b3f" fill-rule="evenodd" d="M22 5V19H15V15.5A3.5 3.5 0 0 1 15 8.5V5Z" />
+        </svg>
+        <span>Cópia Fiel</span>
+      </div>
+      <div class="cf-lado cf-origem">
+        <p class="rot">no banco de origem</p>
+        <p class="lin">vendas.pedido     1.200<br />cadastro.cliente    300<br />cadastro.nota        40</p>
+        <p class="tot">1.540</p>
+        <p class="un">linhas</p>
+      </div>
+      <div class="cf-lado cf-copia">
+        <p class="rot">na cópia restaurada</p>
+        <p class="lin">vendas.pedido     1.200<br />cadastro.cliente    300<br />cadastro.nota        40</p>
+        <p class="tot">1.540</p>
+        <p class="un">linhas</p>
+      </div>
+      <p class="cf-frase">Backup do Postgres cifrado com age e restaurado a cada execução.</p>
+      <p class="cf-prova">[prova] contagens iguais à origem</p>
+    </div>
+  </body>
+</html>
