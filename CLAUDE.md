@@ -83,7 +83,8 @@ uv lock --upgrade-package ruff
 - **Docstrings:** estilo Google, resumo na linha seguinte ao `"""` (D213).
 - **Tipos:** mypy strict em `copiafiel/`, `tests/`, `scripts/` e `.claude/hooks/`; um `# type: ignore` só com o código do erro.
 - **Commits:** Conventional Commits; os PRs entram por squash.
-- **Versão:** o primeiro lançamento é a `1.0.0`; antes dele, as specs entregam marcos `v0.x`, sem tag nem imagem publicada.
+- **Versão:** o primeiro lançamento é a `1.0.0`; antes dele, as specs entregam marcos `v0.x`, sem tag nem imagem publicada. O contrato (o que é major, minor e patch, a depreciação e o ritmo das versões) está em `docs/estabilidade.md`.
+- **CHANGELOG:** a regra está no `CONTRIBUTING.md`; os grupos do Keep a Changelog ficam em português (Adicionado, Alterado, Obsoleto, Removido, Corrigido, Segurança).
 - **Python:** o piso é a 3.13, o `python3` do Debian 13, que roda o pacote na imagem (`.python-version`, `requires-python`, ruff e mypy andam juntos). O CI testa da 3.13 até a 3.15; a 3.14 é o `python3` do Debian 14, a próxima base das imagens oficiais do Postgres.
 
 ## Testes

@@ -94,6 +94,8 @@ Combine a trava com uma regra de ciclo de vida que apague os objetos depois do p
 
 ## Referência
 
+As variáveis, o nome do objeto e os códigos de saída desta seção fazem parte do contrato de versões: só mudam de forma incompatível numa versão major, como descreve o [docs/estabilidade.md](docs/estabilidade.md).
+
 ### Variáveis de ambiente
 
 A configuração vem só de variáveis de ambiente, nunca de argumentos, para a senha não aparecer na lista de processos nem no histórico do agendador. Uma variável obrigatória ausente faz a execução falhar antes de conectar ao banco, com o nome dela, nunca o valor.

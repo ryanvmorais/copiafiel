@@ -94,6 +94,8 @@ Pair the lock with a lifecycle rule that deletes objects after the period: the l
 
 ## Reference
 
+The variables, the object name and the exit codes in this section are part of the versioning contract: they only change in an incompatible way in a major version, as [docs/estabilidade.md](docs/estabilidade.md) describes (in Portuguese).
+
 ### Environment variables
 
 Configuration comes only from environment variables, never from arguments, so the password does not appear in the process list or in the scheduler's history. A missing required variable makes the run fail before connecting to the database, naming the variable, never the value.
