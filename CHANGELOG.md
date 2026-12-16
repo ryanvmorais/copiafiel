@@ -6,6 +6,10 @@ Os marcos `v0.N` são as etapas em que o projeto foi construído, cada uma desen
 
 ## [Unreleased]
 
+### Adicionado
+
+- **Template do Railway.** O botão "Deploy on Railway" do início rápido implanta o template "Cópia Fiel" do marketplace no projeto do banco: um serviço com a imagem `pg18`, a agenda diária às 3h UTC e a atualização automática da imagem, e um formulário com as variáveis da tabela do README. O início rápido passa a ter três caminhos: o template, um fork construído no Railway e outro agendador.
+
 ### Alterado
 
 - Quando o servidor é de outra major, o log nomeia a imagem certa com o registro, como `ghcr.io/ryanvmorais/copiafiel:pg16`, pronta para o `docker pull`.

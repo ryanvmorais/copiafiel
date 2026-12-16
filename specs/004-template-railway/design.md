@@ -1,6 +1,6 @@
 ---
 feature: Template do Railway que agenda o backup a partir da imagem publicada
-status: em andamento
+status: concluído
 date: 2026-12-15
 related:
   - 004-template-railway/requirements.md
@@ -12,7 +12,7 @@ origin: concepção
 
 ## Visão geral da abordagem
 
-O template é um projeto do Railway com um serviço, o `copiafiel`, cuja origem é a imagem `ghcr.io/ryanvmorais/copiafiel:pg18`. O serviço é um cron diário (`0 3 * * *`, em UTC), não reinicia uma execução que falhou e acompanha a tag `pg18` pela atualização automática de imagem do Railway. A `DATABASE_URL` é a referência `${{Postgres.DATABASE_URL}}`; as outras variáveis são as da tabela de variáveis do README, com as mesmas obrigatórias e os mesmos padrões. Quem usa implanta o template dentro do projeto que já tem o PostgreSQL, preenche o formulário e dispara uma primeira execução para conferir o log.
+O template é um projeto do Railway com um serviço, o `copiafiel`, cuja origem é a imagem `ghcr.io/ryanvmorais/copiafiel:pg18`. O serviço é um cron diário (`0 3 * * *`, em UTC), não reinicia uma execução que falhou e acompanha a tag `pg18` pela atualização automática de imagem do Railway. A `DATABASE_URL` é obrigatória e sem valor no template, e a pessoa escreve no formulário a referência `${{Postgres.DATABASE_URL}}`, que a descrição da variável mostra; as outras variáveis são as da tabela de variáveis do README, com as mesmas obrigatórias e os mesmos padrões. Quem usa implanta o template dentro do projeto que já tem o PostgreSQL, preenche o formulário e dispara uma primeira execução para conferir o log.
 
 O template vive no Railway, e o Railway não exporta a definição de um template como arquivo. O repositório guarda o contrato dele em dois lugares que já existem: a tabela de variáveis do README e o caminho do template no início rápido. Um teste sem rede amarra os dois ao programa: descobre as variáveis que o `configuracao.ler` consulta, separa as obrigatórias pelo comportamento e compara com a tabela, nos dois idiomas. Nada muda em `copiafiel/` nem em `docker/` (RNF-03). A criação e a publicação do template no painel são operação do mantenedor e não entram no repositório; a definição que elas produzem é conferida pela execução real do RF-07.
 
@@ -35,18 +35,18 @@ O template, como fica no Railway (conferido no RF-07):
 | Cron Schedule | `0 3 * * *` (UTC) |
 | Restart policy | `Never` |
 | Atualização automática da imagem | ligada, janela "Anytime" |
-| `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` |
+| `DATABASE_URL` | obrigatória, sem valor; a descrição traz a referência `${{Postgres.DATABASE_URL}}` |
 | `AGE_RECIPIENTS`, `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | obrigatórias, sem valor |
 | `S3_PREFIX` | opcional, vazio |
 | `S3_REGION` | opcional, `auto` |
 
-Cada variável leva como descrição a coluna "O que traz" da tabela do README em inglês, a língua do marketplace. O ADR-2 diz o que acontece com as três configurações do serviço (agenda, restart policy e atualização automática) se o template não as guardar.
+Cada variável leva como descrição a coluna "O que traz" da tabela do README em inglês, a língua do marketplace; a da `DATABASE_URL` diz, em vez do formato da URL, a referência a escrever e que `Postgres` é o nome do serviço do banco. O ADR-2 diz o que acontece com as três configurações do serviço (agenda, restart policy e atualização automática) se o template não as guardar.
 
 ## Componentes
 
 ### O template
 
-Criado a partir de um projeto de teste com o serviço configurado como no modelo de dados e publicado no marketplace (decisão resolvida 5 dos requisitos). Entra num projeto existente pelo "+ New → Template" do canvas, e a referência `${{Postgres.DATABASE_URL}}` resolve para o serviço PostgreSQL de nome `Postgres`, o nome que o Railway dá ao banco criado pelo menu. Com o banco sob outro nome, quem usa corrige a referência no formulário; o README diz isso.
+Criado a partir de um projeto de teste com o serviço configurado como no modelo de dados e publicado no marketplace (decisão resolvida 5 dos requisitos). Entra num projeto existente pelo "+ New → Template" do canvas. O marketplace recusa publicar um template cuja variável referencia um serviço de fora dele, então a `DATABASE_URL` vem vazia, e quem usa escreve no formulário a referência `${{Postgres.DATABASE_URL}}`, com `Postgres`, o nome que o Railway dá ao banco criado pelo menu, ou o nome do seu serviço; a descrição da variável e o README dizem isso.
 
 ### O README
 
@@ -125,7 +125,7 @@ A troca de major (RF-03) e a escolha entre `pgNN` e `X.Y.Z-pgNN` (RF-04) ficam n
 | --- | --- |
 | O template não guarda a agenda, a restart policy ou a atualização automática | ADR-2: o passo vai para o README, conferido no RF-07 |
 | O menu de bancos do Railway cria outra major que a 18 | O RF-07 mostra a major no log; se for outra, a imagem do template muda antes de publicar, e a mensagem do RF-03 cobre quem tem banco antigo |
-| O banco do projeto não se chama `Postgres`, e a referência não resolve | O README diz como corrigir a referência; a execução falha antes de conectar, nomeando a `DATABASE_URL` |
+| O banco do projeto não se chama `Postgres`, e a referência não resolve | A descrição da variável e o README dizem para escrever o nome do serviço; a execução falha antes de conectar, nomeando a `DATABASE_URL` |
 | A rede privada do Railway (`postgres.railway.internal`) recusa a conexão como a URL vem | O RF-07 roda exatamente esse caminho; a `DATABASE_URL` aceita os parâmetros da libpq para ajustar |
 | O Railway muda o formato do botão ou do link | O teste do ADR-5 confere o formato dos dois READMEs; a mudança passa por ele |
 
@@ -148,6 +148,16 @@ A troca de major (RF-03) e a escolha entre `pgNN` e `X.Y.Z-pgNN` (RF-04) ficam n
 
 **Visto falhando:** cada guarda é sabotada uma vez, e o pull request registra a sabotagem: uma linha a menos na tabela do `README.en.md`; "não" no lugar de "sim" na coluna de uma obrigatória; uma leitura de `S3_TESTE` acrescentada ao `ler`, só localmente; o endereço do botão diferente num dos READMEs; `:latest` no lugar de `:pg18`.
 
+## Desvios
+
+1. **A janela "Anytime" se chama "As soon as ready" (ADR-3).** O diálogo de atualização automática do Railway renomeou as janelas ("Night" virou "Overnight"); "As soon as ready" grava a janela de todos os dias, das 0h às 24h, o mesmo comportamento da "Anytime" da documentação.
+2. **O serviço com agenda não tem restart policy (ADR-2, RF-01).** O painel do serviço implantado diz que um serviço com Cron Schedule não tem restart policy, e a implantação registra `NEVER`, embora o editor do template mostre "On Failure" sem deixar trocar. A linha "Restart policy" do modelo de dados vale por isso, e nenhum passo foi para o README.
+3. **O `S3_PREFIX` vazio não vira variável no serviço implantado (RF-02).** O template o pede como opcional; deixado em branco, o Railway não cria a variável, e o programa usa o padrão, o prefixo vazio.
+4. **O caminho do fork volta ao README (RF-06).** Desde a `1.0.0`, o passo de agendar criava o serviço a partir da imagem publicada; esse caminho passou a ser o template, e o do fork, com o `RAILWAY_DOCKERFILE_PATH`, voltou com o texto que o README tinha antes da `1.0.0`, mais a observação de que a imagem construída assim não traz a atestação.
+5. **O ícone do card é o logo oficial (ADR-5).** O marketplace pede o ícone por URL; o card usa a do `docs/images/copiafiel-postgres-backup-logo.svg`, que aparece sem distorção, e nenhum arquivo novo entrou no repositório.
+6. **A versão que rodou aparece pelo digest (ADR-1, RF-04).** O trade-off do ADR-1 diz que o log mostra a versão, mas o log do programa traz a major da imagem, não a versão; o README manda comparar o digest da implantação no Railway com o das tags na página do pacote, e o critério do RF-04 foi ajustado.
+7. **A tabela de credenciais diz qual chave secreta do R2 usar (RF-06).** A tela do token do R2 mostra o Token value junto da Secret Access Key, e a primeira execução do RF-07 parou no envio com o primeiro no lugar da segunda; a linha do R2 da tabela de credenciais ganhou a frase que distingue as duas, nos dois READMEs.
+
 ## Notas de implementação
 
 **Etapa 0.** O `tests/test_template_railway.py` tem três testes: o controle positivo (as seis obrigatórias vistas pelo ambiente anotado) e a comparação com a tabela de cada README. O ambiente anotado também anota os nomes quando é percorrido, e o ambiente de exemplo traz `AWS_SECRET_ACCESS_KEY` e `PGPASSWORD`: um `ler` que copiasse o ambiente inteiro faria essas duas aparecerem como variáveis do programa, e o teste falharia. Sabotagens, cada uma desfeita a partir da cópia do arquivo:
@@ -160,3 +170,30 @@ A troca de major (RF-03) e a escolha entre `pgNN` e `X.Y.Z-pgNN` (RF-04) ficam n
 | O `S3_BUCKET` aceito vazio pelo `ler` | 3 falhas, inclusive o controle positivo |
 
 A suíte passou de 299 para 302 testes, em cerca de 5 s.
+
+**Etapa 1.** O template foi gerado de um projeto de teste com um PostgreSQL criado pelo menu de bancos: a imagem `postgres-ssl:18`, servidor 18.7, a major do ADR-1. O gerador de templates levou junto o serviço do banco, deixou todas as variáveis obrigatórias, perdeu o padrão `auto` do `S3_REGION` e não copiou a agenda nem a atualização automática; o editor do template corrigiu cada um. O formulário interpreta Markdown nas descrições, por isso as que citam endereço ou referência os trazem entre crases, como a tabela do README. O que o template guarda, conferido num segundo projeto que já tinha o banco:
+
+| Configuração | No serviço implantado |
+| --- | --- |
+| Imagem `ghcr.io/ryanvmorais/copiafiel:pg18`, sem credencial | sim |
+| Cron Schedule `0 3 * * *` | sim, já preenchida no formulário |
+| Atualização automática, todos os dias | sim |
+| Restart policy | não se aplica a serviço com agenda (desvio 2) |
+| `DATABASE_URL` | escrita no formulário, gravada como `${{Postgres.DATABASE_URL}}` |
+| `S3_REGION` | `auto` |
+| `AGE_RECIPIENTS`, `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_PREFIX` | sem valor na definição publicada, conferida antes da publicação (RNF-02) |
+
+A execução do RF-07, a partir do template na forma em que foi publicado, com 2 tabelas e 6.000 linhas na origem: código 0 em 2 s, o objeto `…T19-42-36Z-3b3ac7.pg18.dump.age` com 39.329 bytes, e o bloco de recuperação do README, rodado na imagem `pg18` contra um Postgres 18 vazio, restaurou as duas tabelas com as mesmas contagens e a mesma soma de uma coluna numérica. Uma primeira execução com a chave errada do R2 (o Token value no lugar da Secret Access Key) parou no envio, com "nada foi enviado ao bucket", e virou uma frase da tabela de credenciais. A atualização automática manteve a `pg18` com a `pg19` no registro.
+
+O `tests/test_template_railway.py` ganhou três testes: o botão, um por README, na subseção do template e com o mesmo endereço, no formato do ADR-5; e, por README, a imagem da subseção do template, sempre uma `pgNN` com Dockerfile em `docker/` (o controle positivo é a imagem encontrada na subseção). Sabotagens, cada uma desfeita a partir da cópia dos READMEs:
+
+| Sabotagem | Resultado |
+| --- | --- |
+| Outro código de template no botão do `README.en.md` | 1 falha, a do botão |
+| O botão sem a campanha nos dois READMEs | 1 falha, a do botão |
+| O botão do `README.md` levado para a linha de instalação, fora do início rápido | 1 falha, a do botão |
+| `:latest` no lugar de `:pg18` no `README.md` | 1 falha, a da imagem no `README.md` |
+| A imagem tirada da subseção do `README.en.md` | 1 falha, a do controle positivo no `README.en.md` |
+| `:pg15`, sem Dockerfile, no `README.md` | 1 falha, a da imagem no `README.md` |
+
+A suíte passou de 321 para 324 testes, em cerca de 6 s.

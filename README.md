@@ -10,7 +10,7 @@
 
 **O Cópia Fiel faz o backup do Postgres do Railway para o Cloudflare R2, ou para outro armazenamento compatível com S3: cifrado com age e com a restauração provada a cada execução.**
 
-**Instalação:** `docker pull ghcr.io/ryanvmorais/copiafiel:pg17`, com a major do seu banco no lugar do 17, e agende a imagem como cron; os [seis passos](#início-rápido) estão logo abaixo.
+**Instalação:** no Railway, o botão **Deploy on Railway** do [início rápido](#início-rápido) implanta o backup no projeto do banco; em outro agendador, `docker pull ghcr.io/ryanvmorais/copiafiel:pg17`, com a major do seu banco no lugar do 17.
 
 ```text
 [origem] servidor 17.12, imagem pg17, banco railway
@@ -56,7 +56,7 @@ O contêiner guarda a credencial do bucket, e quem a roubar pode tentar apagar o
 
 | Provedor | Credencial mínima | Trava do bucket |
 | --- | --- | --- |
-| Cloudflare R2 | Token de API do R2 com a permissão Object Read & Write, restrito ao bucket do backup (o R2 não tem um nível só de gravação) | Bucket lock: em **Settings** do bucket, uma regra em **Bucket lock rules** com retenção por idade; ela prevalece sobre as regras de ciclo de vida |
+| Cloudflare R2 | Token de API do R2 com a permissão Object Read & Write, restrito ao bucket do backup (o R2 não tem um nível só de gravação); a chave secreta é a Secret Access Key, de 64 caracteres, e não o Token value | Bucket lock: em **Settings** do bucket, uma regra em **Bucket lock rules** com retenção por idade; ela prevalece sobre as regras de ciclo de vida |
 | Backblaze B2 | Application key restrita ao bucket, com acesso Write Only (`writeFiles`) e a opção de listar o nome dos buckets, que o B2 pede para a API S3 | Object Lock com retenção padrão no bucket; para a retenção padrão, ligue o Object Lock ao criar o bucket |
 | AWS S3 | Usuário IAM só com `s3:PutObject` em `arn:aws:s3:::<bucket>/*` | Object Lock com retenção padrão, que exige o versionamento do bucket; o modo governance já barra a credencial do backup, e o compliance não cede nem à conta raiz |
 
@@ -72,7 +72,31 @@ Combine a trava com uma regra de ciclo de vida que apague os objetos depois do p
 
 2. **Crie o bucket, a trava e a credencial** do seu provedor, pela [tabela acima](#segurança-credencial-mínima-e-trava-do-bucket).
 
-3. **Baixe a imagem da major do seu banco.** A major é o primeiro número do `SHOW server_version;` (16, 17, 18 ou 19). A tag `pg17` aponta para a versão mais nova do Cópia Fiel para a 17, mesmo quando ela for uma major nova; a `1.0.1-pg17` fixa esta versão e nunca muda de conteúdo, para você escolher quando atualizar:
+Depois, escolha onde agendar: o template do Railway, um fork construído no Railway ou outro agendador.
+
+### No Railway, pelo template
+
+[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/new/template/copia-fiel?utm_medium=integration&utm_source=button&utm_campaign=copiafiel)
+
+Sem clonar o repositório nem instalar o Docker:
+
+1. **Implante o template no projeto do banco.** No botão acima, escolha em **Deploy to** o projeto que tem o PostgreSQL; no canvas do projeto, o mesmo template está em **+ New → Template**, com o nome Cópia Fiel.
+2. **Preencha o formulário.** Na `DATABASE_URL`, escreva a referência `${{Postgres.DATABASE_URL}}`, com o nome do serviço do banco no lugar de `Postgres` se ele se chamar de outro jeito; as outras variáveis são as da [tabela](#variáveis-de-ambiente). A agenda já vem preenchida: `0 3 * * *`, todo dia às 3h, em UTC.
+3. **Rode uma vez e confira o log.** Dispare uma execução fora da agenda pelo **Run now** da aba **Cron Runs** do serviço `copiafiel`, ou com `railway cron run --service copiafiel`. O log termina com `[resumo] backup concluído`, e o objeto aparece no bucket.
+
+O serviço nasce com a imagem `ghcr.io/ryanvmorais/copiafiel:pg18`, a major do PostgreSQL que o menu de bancos do Railway cria, e com a atualização automática da imagem: quando sai uma versão nova, a `pg18` passa a apontar para ela, e o Railway reimplanta o serviço. Para saber qual versão rodou, compare o digest da imagem na implantação do Railway com o das tags na [página do pacote](https://github.com/ryanvmorais/copiafiel/pkgs/container/copiafiel). Um serviço com agenda não tem restart policy no Railway: a execução que falha espera a seguinte, e se uma ainda estiver rodando na hora da seguinte, o Railway pula a seguinte.
+
+**Banco de outra major.** A major é o primeiro número do `SHOW server_version;`. Se não for 18, a primeira execução falha antes do dump e nomeia a imagem certa: troque a imagem do serviço em **Settings → Source** pela da major do banco, como `ghcr.io/ryanvmorais/copiafiel:pg17` (há `pg16`, `pg17`, `pg18` e `pg19`).
+
+**Versão fixa.** Cada versão tem também uma tag que nunca muda de conteúdo, como `1.0.1-pg18`. Para fixar uma, troque a imagem do serviço por ela em **Settings → Source** e desligue a atualização automática em **Configure Auto Updates**: as correções só chegam quando você trocar a tag à mão.
+
+### No Railway, a partir de um fork
+
+Para construir a própria imagem a partir do código: crie no Railway um serviço a partir do seu fork deste repositório, defina a variável `RAILWAY_DOCKERFILE_PATH=docker/pg17/Dockerfile`, com a major do seu banco, e as variáveis do backup (a URL do banco por referência, `DATABASE_URL=${{Postgres.DATABASE_URL}}`), e escreva a agenda em **Settings**, no **Cron Schedule**, em UTC: `0 3 * * *` roda todo dia às 3h. A imagem construída assim não traz a atestação de proveniência das imagens publicadas.
+
+### Em outro agendador
+
+1. **Baixe a imagem da major do seu banco.** A major é o primeiro número do `SHOW server_version;` (16, 17, 18 ou 19). A tag `pg17` aponta para a versão mais nova do Cópia Fiel para a 17, mesmo quando ela for uma major nova; a `1.0.1-pg17` fixa esta versão e nunca muda de conteúdo, para você escolher quando atualizar:
 
    ```bash
    docker pull ghcr.io/ryanvmorais/copiafiel:pg17
@@ -84,19 +108,19 @@ Combine a trava com uma regra de ciclo de vida que apague os objetos depois do p
    gh attestation verify oci://ghcr.io/ryanvmorais/copiafiel:pg17 --repo ryanvmorais/copiafiel
    ```
 
-4. **Preencha as variáveis** a partir do [.env.example](.env.example), que traz as oito, com valores de exemplo:
+2. **Preencha as variáveis** a partir do [.env.example](.env.example), que traz as oito, com valores de exemplo:
 
    ```bash
    curl -fsSL -o .env https://raw.githubusercontent.com/ryanvmorais/copiafiel/main/.env.example
    ```
 
-5. **Rode uma vez e confira o log.** A execução termina com `[resumo] backup concluído` e o código 0, e o objeto aparece no bucket:
+3. **Rode uma vez e confira o log.** A execução termina com `[resumo] backup concluído` e o código 0, e o objeto aparece no bucket:
 
    ```bash
    docker run --rm --env-file .env ghcr.io/ryanvmorais/copiafiel:pg17
    ```
 
-6. **Agende.** No Railway, crie um serviço a partir da imagem `ghcr.io/ryanvmorais/copiafiel:pg17`, defina as variáveis do backup (a URL do banco por referência, `DATABASE_URL=${{Postgres.DATABASE_URL}}`), e escreva a agenda em **Settings**, no **Cron Schedule**, em UTC: `0 3 * * *` roda todo dia às 3h. Se uma execução ainda estiver rodando na hora da seguinte, o Railway pula a seguinte. Em outro agendador, rode a imagem do passo 5 com as mesmas variáveis.
+4. **Agende** o mesmo comando no seu agendador, com as mesmas variáveis.
 
 ## Referência
 

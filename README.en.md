@@ -10,7 +10,7 @@
 
 **Cópia Fiel ("faithful copy", in Portuguese) backs up a Railway Postgres database to Cloudflare R2, or to any other S3-compatible storage: encrypted with age, with the restore proven on every run.**
 
-**Install:** `docker pull ghcr.io/ryanvmorais/copiafiel:pg17`, with your database's major in place of 17, and schedule the image as a cron job; the [six steps](#quick-start) are just below.
+**Install:** on Railway, the **Deploy on Railway** button in the [quick start](#quick-start) deploys the backup into the database's project; with another scheduler, `docker pull ghcr.io/ryanvmorais/copiafiel:pg17`, with your database's major in place of 17.
 
 ```text
 [origem] servidor 17.12, imagem pg17, banco railway
@@ -56,7 +56,7 @@ The container holds the bucket credential, and whoever steals it may try to dele
 
 | Provider | Minimum credential | Bucket lock |
 | --- | --- | --- |
-| Cloudflare R2 | R2 API token with the Object Read & Write permission, scoped to the backup bucket (R2 has no write-only level) | Bucket lock: in the bucket's **Settings**, a rule under **Bucket lock rules** with retention by age; it takes precedence over lifecycle rules |
+| Cloudflare R2 | R2 API token with the Object Read & Write permission, scoped to the backup bucket (R2 has no write-only level); the secret key is the Secret Access Key, 64 characters long, not the Token value | Bucket lock: in the bucket's **Settings**, a rule under **Bucket lock rules** with retention by age; it takes precedence over lifecycle rules |
 | Backblaze B2 | Application key restricted to the bucket, with Write Only access (`writeFiles`) and the option to list bucket names, which B2 asks for the S3 API | Object Lock with default retention on the bucket; for default retention, enable Object Lock when creating the bucket |
 | AWS S3 | IAM user with only `s3:PutObject` on `arn:aws:s3:::<bucket>/*` | Object Lock with default retention, which requires bucket versioning; governance mode already stops the backup credential, and compliance does not yield even to the root account |
 
@@ -72,7 +72,31 @@ Pair the lock with a lifecycle rule that deletes objects after the period: the l
 
 2. **Create the bucket, the lock and the credential** at your provider, following the [table above](#security-minimum-credential-and-bucket-lock).
 
-3. **Pull the image for your database's major.** The major is the first number of `SHOW server_version;` (16, 17, 18 or 19). The `pg17` tag points to the newest Cópia Fiel release for 17, even when it is a new major; `1.0.1-pg17` pins this release and never changes content, so you choose when to upgrade:
+Then choose where to schedule it: the Railway template, a fork built on Railway or another scheduler.
+
+### On Railway, with the template
+
+[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/new/template/copia-fiel?utm_medium=integration&utm_source=button&utm_campaign=copiafiel)
+
+Without cloning the repository or installing Docker:
+
+1. **Deploy the template into the database's project.** On the button above, pick the project that has the PostgreSQL under **Deploy to**; on the project canvas, the same template is under **+ New → Template**, named Cópia Fiel.
+2. **Fill in the form.** In `DATABASE_URL`, write the reference `${{Postgres.DATABASE_URL}}`, with the database service's name in place of `Postgres` if it has another one; the other variables are those in the [table](#environment-variables). The schedule comes filled in: `0 3 * * *`, every day at 3 a.m., in UTC.
+3. **Run it once and check the log.** Trigger an off-schedule run with **Run now** on the **Cron Runs** tab of the `copiafiel` service, or with `railway cron run --service copiafiel`. The log ends with `[resumo] backup concluído`, and the object shows up in the bucket.
+
+The service starts with the image `ghcr.io/ryanvmorais/copiafiel:pg18`, the PostgreSQL major that Railway's database menu creates, and with image auto updates: when a new release comes out, `pg18` points to it, and Railway redeploys the service. To know which release ran, compare the image digest in the Railway deployment with the tags' on the [package page](https://github.com/ryanvmorais/copiafiel/pkgs/container/copiafiel). A scheduled service has no restart policy on Railway: a run that fails waits for the next one, and if a run is still going when the next one is due, Railway skips the next one.
+
+**Database on another major.** The major is the first number of `SHOW server_version;`. If it is not 18, the first run fails before the dump and names the right image: change the service's image under **Settings → Source** to the database's major, such as `ghcr.io/ryanvmorais/copiafiel:pg17` (there are `pg16`, `pg17`, `pg18` and `pg19`).
+
+**Pinned release.** Each release also has a tag that never changes content, such as `1.0.1-pg18`. To pin one, change the service's image to it under **Settings → Source** and turn off auto updates under **Configure Auto Updates**: fixes only arrive when you change the tag by hand.
+
+### On Railway, from a fork
+
+To build your own image from the code: create a Railway service from your fork of this repository, set the variable `RAILWAY_DOCKERFILE_PATH=docker/pg17/Dockerfile`, with your database's major, and the backup variables (the database URL by reference, `DATABASE_URL=${{Postgres.DATABASE_URL}}`), and write the schedule under **Settings**, in **Cron Schedule**, in UTC: `0 3 * * *` runs every day at 3 a.m. An image built this way does not carry the provenance attestation of the published images.
+
+### With another scheduler
+
+1. **Pull the image for your database's major.** The major is the first number of `SHOW server_version;` (16, 17, 18 or 19). The `pg17` tag points to the newest Cópia Fiel release for 17, even when it is a new major; `1.0.1-pg17` pins this release and never changes content, so you choose when to upgrade:
 
    ```bash
    docker pull ghcr.io/ryanvmorais/copiafiel:pg17
@@ -84,19 +108,19 @@ Pair the lock with a lifecycle rule that deletes objects after the period: the l
    gh attestation verify oci://ghcr.io/ryanvmorais/copiafiel:pg17 --repo ryanvmorais/copiafiel
    ```
 
-4. **Fill in the variables** from [.env.example](.env.example), which lists all eight, with sample values:
+2. **Fill in the variables** from [.env.example](.env.example), which lists all eight, with sample values:
 
    ```bash
    curl -fsSL -o .env https://raw.githubusercontent.com/ryanvmorais/copiafiel/main/.env.example
    ```
 
-5. **Run it once and check the log.** The run ends with `[resumo] backup concluído` and exit code 0, and the object shows up in the bucket:
+3. **Run it once and check the log.** The run ends with `[resumo] backup concluído` and exit code 0, and the object shows up in the bucket:
 
    ```bash
    docker run --rm --env-file .env ghcr.io/ryanvmorais/copiafiel:pg17
    ```
 
-6. **Schedule it.** On Railway, create a service from the image `ghcr.io/ryanvmorais/copiafiel:pg17`, set the backup variables (the database URL by reference, `DATABASE_URL=${{Postgres.DATABASE_URL}}`), and write the schedule under **Settings**, in **Cron Schedule**, in UTC: `0 3 * * *` runs every day at 3 a.m. If a run is still going when the next one is due, Railway skips the next one. With another scheduler, run the image from step 5 with the same variables.
+4. **Schedule** the same command in your scheduler, with the same variables.
 
 ## Reference
 
