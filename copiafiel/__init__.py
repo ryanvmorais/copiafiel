@@ -9,6 +9,6 @@ from __future__ import annotations
 
 # A imagem roda o pacote sem instalá-lo, então a versão não pode vir dos metadados de instalação.
 # É a mesma do ``pyproject.toml``, e um teste confere.
-__version__ = "1.0.0"
+__version__ = "1.0.1"
 
 __all__ = ["__version__"]

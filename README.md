@@ -72,13 +72,13 @@ Combine a trava com uma regra de ciclo de vida que apague os objetos depois do p
 
 2. **Crie o bucket, a trava e a credencial** do seu provedor, pela [tabela acima](#segurança-credencial-mínima-e-trava-do-bucket).
 
-3. **Baixe a imagem da major do seu banco.** A major é o primeiro número do `SHOW server_version;` (16, 17, 18 ou 19). A tag `pg17` aponta para a versão mais nova do Cópia Fiel para a 17, mesmo quando ela for uma major nova; a `1.0.0-pg17` fixa esta versão e nunca muda de conteúdo, para você escolher quando atualizar:
+3. **Baixe a imagem da major do seu banco.** A major é o primeiro número do `SHOW server_version;` (16, 17, 18 ou 19). A tag `pg17` aponta para a versão mais nova do Cópia Fiel para a 17, mesmo quando ela for uma major nova; a `1.0.1-pg17` fixa esta versão e nunca muda de conteúdo, para você escolher quando atualizar:
 
    ```bash
    docker pull ghcr.io/ryanvmorais/copiafiel:pg17
    ```
 
-   Cada imagem traz a atestação de proveniência, que liga o digest ao workflow e ao commit deste repositório que a construíram, e o SBOM. Para conferir a proveniência com o [GitHub CLI](https://cli.github.com/), já autenticado (`gh auth login`):
+   Desde a `1.0.1`, cada imagem traz a atestação de proveniência, que liga o digest ao workflow e ao commit deste repositório que a construíram, e o SBOM. Para conferir a proveniência com o [GitHub CLI](https://cli.github.com/), já autenticado (`gh auth login`):
 
    ```bash
    gh attestation verify oci://ghcr.io/ryanvmorais/copiafiel:pg17 --repo ryanvmorais/copiafiel

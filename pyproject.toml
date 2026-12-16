@@ -11,9 +11,9 @@
 
 [project]
 name = "copiafiel"
-# A versão das tags da imagem (`1.0.0-pgNN`); o `copiafiel/__init__.py` repete o valor, e um teste
+# A versão das tags da imagem (`X.Y.Z-pgNN`); o `copiafiel/__init__.py` repete o valor, e um teste
 # confere que os dois andam juntos.
-version = "1.0.0"
+version = "1.0.1"
 description = "Backup do Postgres cifrado com age, enviado para um armazenamento compatível com S3."
 readme = "README.md"
 # 3.13 é o piso: é o `python3` do Debian 13, a base das imagens, com correção de segurança até

@@ -6,13 +6,19 @@ Os marcos `v0.N` são as etapas em que o projeto foi construído, cada uma desen
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-16
+
+Substitui a `1.0.0`, cuja publicação parou nas atestações. O backup, as variáveis, os códigos de saída e o nome do objeto são os mesmos da `1.0.0`; quem fixou uma `1.0.0-pgNN` troca pela `1.0.1-pgNN`.
+
 ### Corrigido
 
-- **A publicação grava as atestações no GHCR.** Na `1.0.0`, as quatro imagens chegaram ao registro, mas a atestação de proveniência e o SBOM não foram gravados, e as tags `pgNN` não foram criadas. A publicação agora confere a credencial das atestações antes de enviar qualquer imagem.
+- **A publicação grava as atestações no GHCR.** Na `1.0.0`, as quatro imagens chegaram ao registro, mas as atestações não: só a proveniência da `1.0.0-pg16` foi gravada, e apenas na API de atestações do GitHub; nenhuma imagem teve o SBOM atestado, e as tags `pgNN` não foram criadas. A publicação agora confere a credencial das atestações antes de enviar qualquer imagem.
 
 ## [1.0.0] - 2026-12-16
 
 O primeiro lançamento, com as imagens das majors 16 a 19 do PostgreSQL no GHCR.
+
+A publicação parou na primeira atestação: as tags `1.0.0-pgNN` chegaram ao registro sem as atestações no GHCR e sem o SBOM atestado, e as `pgNN` não foram criadas. A `1.0.1` a substitui.
 
 ### Adicionado
 
@@ -26,5 +32,6 @@ O primeiro lançamento, com as imagens das majors 16 a 19 do PostgreSQL no GHCR.
 - O README traz a recuperação de um backup, num bloco que o teste de ponta a ponta executa.
 - O contrato de versões, em [docs/estabilidade.md](docs/estabilidade.md).
 
-[Unreleased]: https://github.com/ryanvmorais/copiafiel/compare/v1.0.0...HEAD
-[1.0.0]: https://github.com/ryanvmorais/copiafiel/releases/tag/v1.0.0
+[Unreleased]: https://github.com/ryanvmorais/copiafiel/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/ryanvmorais/copiafiel/compare/v1.0.0...v1.0.1
+[1.0.0]: https://github.com/ryanvmorais/copiafiel/tree/v1.0.0
