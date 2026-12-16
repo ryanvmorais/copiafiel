@@ -103,12 +103,20 @@ jobs:
         run: skopeo --version
 
       # O token do próprio run, sem segredo cadastrado; ele entra pela entrada padrão, nunca pela
-      # linha de comando.
+      # linha de comando. A credencial vai para o arquivo do Docker: o actions/attest só a procura
+      # ali para gravar a atestação no registro, e o skopeo também o lê no enviar e no mover.
       - name: Entra no GHCR
         env:
           TOKEN: ${{ github.token }}
           USUARIO: ${{ github.actor }}
-        run: skopeo login ghcr.io --username "$USUARIO" --password-stdin <<< "$TOKEN"
+        run: |
+          skopeo login ghcr.io --authfile "$HOME/.docker/config.json" \
+            --username "$USUARIO" --password-stdin <<< "$TOKEN"
+
+      # Sem a credencial onde o actions/attest a lê, a falha viria depois do envio, com as imagens
+      # no registro e sem atestação; aqui ela vem antes de enviar qualquer uma.
+      - name: Confere a credencial para as atestações
+        run: jq -e '.auths["ghcr.io"].auth' "$HOME/.docker/config.json" > /dev/null
 
       # Lê as quatro tags antes de enviar qualquer uma: uma com outro digest falha sem enviar nada,
       # e uma com o mesmo digest fica como está (a retomada). Os digests saem como pgNN.
@@ -197,4 +205,4 @@ jobs:
       # --all não falha quando o login nem chegou a acontecer.
       - name: Sai do GHCR
         if: always()
-        run: skopeo logout --all
+        run: skopeo logout --authfile "$HOME/.docker/config.json" --all
