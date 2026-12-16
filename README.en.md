@@ -4,11 +4,13 @@
 
 ![Python](https://img.shields.io/badge/Python-3.13+-3776AB?logo=python&logoColor=white)
 [![CI](https://img.shields.io/github/actions/workflow/status/ryanvmorais/copiafiel/ci.yml?label=CI&logo=githubactions&logoColor=white)](https://github.com/ryanvmorais/copiafiel/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/ryanvmorais/copiafiel?logo=github&logoColor=white)](https://github.com/ryanvmorais/copiafiel/releases)
+[![Image](https://img.shields.io/badge/ghcr.io-copiafiel-2496ED?logo=docker&logoColor=white)](https://github.com/ryanvmorais/copiafiel/pkgs/container/copiafiel)
 ![license](https://img.shields.io/badge/license-Apache%202.0-blue?logo=apache&logoColor=white)
 
 **Cópia Fiel ("faithful copy", in Portuguese) backs up a Railway Postgres database to Cloudflare R2, or to any other S3-compatible storage: encrypted with age, with the restore proven on every run.**
 
-**Install:** build the image for your database's major from this repository and schedule it as a cron job; the [six steps](#quick-start) are just below.
+**Install:** `docker pull ghcr.io/ryanvmorais/copiafiel:pg17`, with your database's major in place of 17, and schedule the image as a cron job; the [six steps](#quick-start) are just below.
 
 ```text
 [origem] servidor 17.12, imagem pg17, banco railway
@@ -24,7 +26,7 @@ The backup your database provider takes lives in the same account as the databas
 
 It is made for whoever maintains a project with PostgreSQL, on Railway or anywhere that runs a scheduled container, and wants a daily copy outside the provider, readable only by whoever holds the key and already proven to come back.
 
-> **Status:** the images are built and tested in CI, but not published yet: you build the one for your major from this repository. The first release will be `1.0.0`.
+> **Status:** stable since `1.0.0`. The variables, the exit codes, the object name and the image tags only change incompatibly in a major release, as the [stability contract](docs/estabilidade.md) says (in Portuguese).
 
 ## What it does
 
@@ -70,27 +72,31 @@ Pair the lock with a lifecycle rule that deletes objects after the period: the l
 
 2. **Create the bucket, the lock and the credential** at your provider, following the [table above](#security-minimum-credential-and-bucket-lock).
 
-3. **Build the image for your database's major.** The major is the first number of `SHOW server_version;` (16, 17, 18 or 19):
+3. **Pull the image for your database's major.** The major is the first number of `SHOW server_version;` (16, 17, 18 or 19). The `pg17` tag points to the newest Cópia Fiel release for 17, even when it is a new major; `1.0.0-pg17` pins this release and never changes content, so you choose when to upgrade:
 
    ```bash
-   git clone https://github.com/ryanvmorais/copiafiel.git
-   cd copiafiel
-   docker build -f docker/pg17/Dockerfile -t copiafiel:pg17 .
+   docker pull ghcr.io/ryanvmorais/copiafiel:pg17
+   ```
+
+   Each image carries a provenance attestation, which ties the digest to the workflow and the commit of this repository that built it, and an SBOM. To check the provenance with the [GitHub CLI](https://cli.github.com/), already signed in (`gh auth login`):
+
+   ```bash
+   gh attestation verify oci://ghcr.io/ryanvmorais/copiafiel:pg17 --repo ryanvmorais/copiafiel
    ```
 
 4. **Fill in the variables** from [.env.example](.env.example), which lists all eight, with sample values:
 
    ```bash
-   cp .env.example .env
+   curl -fsSL -o .env https://raw.githubusercontent.com/ryanvmorais/copiafiel/main/.env.example
    ```
 
 5. **Run it once and check the log.** The run ends with `[resumo] backup concluído` and exit code 0, and the object shows up in the bucket:
 
    ```bash
-   docker run --rm --env-file .env copiafiel:pg17
+   docker run --rm --env-file .env ghcr.io/ryanvmorais/copiafiel:pg17
    ```
 
-6. **Schedule it.** On Railway, create a service from your fork of this repository, set the variable `RAILWAY_DOCKERFILE_PATH=docker/pg17/Dockerfile` and the backup variables (the database URL by reference, `DATABASE_URL=${{Postgres.DATABASE_URL}}`), and write the schedule under **Settings**, in **Cron Schedule**, in UTC: `0 3 * * *` runs every day at 3 a.m. If a run is still going when the next one is due, Railway skips the next one. With another scheduler, run the image from step 5 with the same variables.
+6. **Schedule it.** On Railway, create a service from the image `ghcr.io/ryanvmorais/copiafiel:pg17`, set the backup variables (the database URL by reference, `DATABASE_URL=${{Postgres.DATABASE_URL}}`), and write the schedule under **Settings**, in **Cron Schedule**, in UTC: `0 3 * * *` runs every day at 3 a.m. If a run is still going when the next one is due, Railway skips the next one. With another scheduler, run the image from step 5 with the same variables.
 
 ## Reference
 
@@ -127,7 +133,7 @@ The date and time are in UTC, and the six random hexadecimal characters make two
 | Code | When |
 | --- | --- |
 | 0 | The dump, the proof, the encryption and the upload succeeded |
-| 1 | Failed without uploading a file: configuration, major, dump, encryption, upload or interruption |
+| 1 | Failed without uploading a file: configuration, major, dump, encryption, upload or interruption. On an interruption during the upload, the file may have reached the bucket, and the log says so |
 | 2 | Wrong command-line usage, including no subcommand |
 | 3 | The encrypted file was uploaded, but the restore proof failed |
 
@@ -199,7 +205,7 @@ Cópia Fiel does one thing: the logical dump of a database, proven and encrypted
 
 - **The server's global roles and permissions are not included.** The dump holds the whole database of the URL, every schema, but not the roles, which require a superuser that managed databases rarely grant; the proof restores without owners or privileges. _Instead:_ keep the creation of the roles in a versioned script of your project.
 - **One image per major.** The image's `pg_dump` only backs up a server of the same major. _Instead:_ when you upgrade the database's major, switch the service's image.
-- **`linux/amd64` only.** The installed `age` and `rclone` are for that architecture. _Instead:_ on an Apple Silicon Mac, build with `docker build --platform linux/amd64`.
+- **`linux/amd64` only.** The installed `age` and `rclone` are for that architecture. _Instead:_ on an Apple Silicon Mac, pass `--platform linux/amd64` to `docker pull` and `docker run`, which run the image emulated.
 - **No point-in-time recovery.** It is one dump per run, with no WAL archiving (PITR). _Instead:_ schedule it as often as the loss you accept, or use your database provider's PITR.
 - **No retention or notifications of its own.** _Instead:_ the bucket's lifecycle rule deletes the old ones, and the scheduler shows the run that failed.
 - **The providers are not tested in CI.** The end-to-end test uploads to a local S3 (versitygw), and the credentials and locks in the table follow each provider's official documentation. _Instead:_ run step 5 of the quick start and the [recovery](#recover-a-backup) once against your bucket.

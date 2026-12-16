@@ -4,11 +4,13 @@
 
 ![Python](https://img.shields.io/badge/Python-3.13+-3776AB?logo=python&logoColor=white)
 [![CI](https://img.shields.io/github/actions/workflow/status/ryanvmorais/copiafiel/ci.yml?label=CI&logo=githubactions&logoColor=white)](https://github.com/ryanvmorais/copiafiel/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/ryanvmorais/copiafiel?logo=github&logoColor=white)](https://github.com/ryanvmorais/copiafiel/releases)
+[![Image](https://img.shields.io/badge/ghcr.io-copiafiel-2496ED?logo=docker&logoColor=white)](https://github.com/ryanvmorais/copiafiel/pkgs/container/copiafiel)
 ![license](https://img.shields.io/badge/license-Apache%202.0-blue?logo=apache&logoColor=white)
 
 **O Cópia Fiel faz o backup do Postgres do Railway para o Cloudflare R2, ou para outro armazenamento compatível com S3: cifrado com age e com a restauração provada a cada execução.**
 
-**Instalação:** construa a imagem da major do seu banco a partir deste repositório e agende-a como cron; os [seis passos](#início-rápido) estão logo abaixo.
+**Instalação:** `docker pull ghcr.io/ryanvmorais/copiafiel:pg17`, com a major do seu banco no lugar do 17, e agende a imagem como cron; os [seis passos](#início-rápido) estão logo abaixo.
 
 ```text
 [origem] servidor 17.12, imagem pg17, banco railway
@@ -24,7 +26,7 @@ O backup que o provedor do banco faz fica na mesma conta do banco, e quase ningu
 
 Ele é feito para quem mantém um projeto com PostgreSQL, no Railway ou em qualquer lugar que rode um contêiner agendado, e quer uma cópia diária fora do provedor, que só quem tem a chave lê e que já provou que volta.
 
-> **Status:** as imagens são construídas e testadas no CI, mas ainda não são publicadas: você constrói a da sua major a partir deste repositório. O primeiro lançamento será a `1.0.0`.
+> **Status:** estável desde a `1.0.0`. As variáveis, os códigos de saída, o nome do objeto e as tags da imagem só mudam de forma incompatível numa versão major, como diz o [contrato de versões](docs/estabilidade.md).
 
 ## O que ele faz
 
@@ -70,27 +72,31 @@ Combine a trava com uma regra de ciclo de vida que apague os objetos depois do p
 
 2. **Crie o bucket, a trava e a credencial** do seu provedor, pela [tabela acima](#segurança-credencial-mínima-e-trava-do-bucket).
 
-3. **Construa a imagem da major do seu banco.** A major é o primeiro número do `SHOW server_version;` (16, 17, 18 ou 19):
+3. **Baixe a imagem da major do seu banco.** A major é o primeiro número do `SHOW server_version;` (16, 17, 18 ou 19). A tag `pg17` aponta para a versão mais nova do Cópia Fiel para a 17, mesmo quando ela for uma major nova; a `1.0.0-pg17` fixa esta versão e nunca muda de conteúdo, para você escolher quando atualizar:
 
    ```bash
-   git clone https://github.com/ryanvmorais/copiafiel.git
-   cd copiafiel
-   docker build -f docker/pg17/Dockerfile -t copiafiel:pg17 .
+   docker pull ghcr.io/ryanvmorais/copiafiel:pg17
+   ```
+
+   Cada imagem traz a atestação de proveniência, que liga o digest ao workflow e ao commit deste repositório que a construíram, e o SBOM. Para conferir a proveniência com o [GitHub CLI](https://cli.github.com/), já autenticado (`gh auth login`):
+
+   ```bash
+   gh attestation verify oci://ghcr.io/ryanvmorais/copiafiel:pg17 --repo ryanvmorais/copiafiel
    ```
 
 4. **Preencha as variáveis** a partir do [.env.example](.env.example), que traz as oito, com valores de exemplo:
 
    ```bash
-   cp .env.example .env
+   curl -fsSL -o .env https://raw.githubusercontent.com/ryanvmorais/copiafiel/main/.env.example
    ```
 
 5. **Rode uma vez e confira o log.** A execução termina com `[resumo] backup concluído` e o código 0, e o objeto aparece no bucket:
 
    ```bash
-   docker run --rm --env-file .env copiafiel:pg17
+   docker run --rm --env-file .env ghcr.io/ryanvmorais/copiafiel:pg17
    ```
 
-6. **Agende.** No Railway, crie um serviço a partir do seu fork deste repositório, defina a variável `RAILWAY_DOCKERFILE_PATH=docker/pg17/Dockerfile` e as variáveis do backup (a URL do banco por referência, `DATABASE_URL=${{Postgres.DATABASE_URL}}`), e escreva a agenda em **Settings**, no **Cron Schedule**, em UTC: `0 3 * * *` roda todo dia às 3h. Se uma execução ainda estiver rodando na hora da seguinte, o Railway pula a seguinte. Em outro agendador, rode a imagem do passo 5 com as mesmas variáveis.
+6. **Agende.** No Railway, crie um serviço a partir da imagem `ghcr.io/ryanvmorais/copiafiel:pg17`, defina as variáveis do backup (a URL do banco por referência, `DATABASE_URL=${{Postgres.DATABASE_URL}}`), e escreva a agenda em **Settings**, no **Cron Schedule**, em UTC: `0 3 * * *` roda todo dia às 3h. Se uma execução ainda estiver rodando na hora da seguinte, o Railway pula a seguinte. Em outro agendador, rode a imagem do passo 5 com as mesmas variáveis.
 
 ## Referência
 
@@ -127,7 +133,7 @@ A data e a hora são em UTC, e os seis caracteres hexadecimais aleatórios fazem
 | Código | Quando |
 | --- | --- |
 | 0 | O dump, a prova, a cifra e o envio deram certo |
-| 1 | Falhou sem enviar arquivo: configuração, major, dump, cifra, envio ou interrupção |
+| 1 | Falhou sem enviar arquivo: configuração, major, dump, cifra, envio ou interrupção. Numa interrupção durante o envio, o arquivo pode ter chegado ao bucket, e o log avisa |
 | 2 | Uso errado da linha de comando, inclusive sem subcomando |
 | 3 | O arquivo cifrado foi enviado, mas a prova de restauração falhou |
 
@@ -199,7 +205,7 @@ O Cópia Fiel faz uma coisa: o dump lógico de um banco, provado e cifrado. Para
 
 - **Os papéis e as permissões globais do servidor não entram.** O dump tem o banco da URL inteiro, todos os schemas, mas não os papéis, que exigem um superusuário que os bancos gerenciados não costumam dar; a prova restaura sem donos nem permissões. _No lugar:_ guarde a criação dos papéis num script versionado do seu projeto.
 - **Uma imagem por major.** O `pg_dump` da imagem só faz backup de um servidor da mesma major. _No lugar:_ ao subir a major do banco, troque a imagem do serviço.
-- **Só `linux/amd64`.** O `age` e o `rclone` instalados são dessa arquitetura. _No lugar:_ num Mac com Apple Silicon, construa com `docker build --platform linux/amd64`.
+- **Só `linux/amd64`.** O `age` e o `rclone` instalados são dessa arquitetura. _No lugar:_ num Mac com Apple Silicon, passe `--platform linux/amd64` ao `docker pull` e ao `docker run`, que rodam a imagem emulada.
 - **Nada de recuperação a um instante qualquer.** É um dump por execução, sem arquivamento de WAL (PITR). _No lugar:_ agende com a frequência da perda que você aceita, ou use o PITR do provedor do banco.
 - **Sem retenção nem notificação próprias.** _No lugar:_ a regra de ciclo de vida do bucket apaga os antigos, e o agendador mostra a execução que falhou.
 - **Os provedores não são testados no CI.** O teste de ponta a ponta envia para um S3 local (versitygw), e as credenciais e as travas da tabela seguem a documentação oficial de cada provedor. _No lugar:_ rode o passo 5 do início rápido e a [recuperação](#recuperar-um-backup) uma vez contra o seu bucket.
