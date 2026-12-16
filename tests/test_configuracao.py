@@ -208,6 +208,28 @@ def test_as_chaves_do_age_so_com_separadores_sao_recusadas() -> None:
 
 
 @pytest.mark.parametrize(
+    "privada",
+    [
+        "AGE-SECRET-KEY-1CHAVEFALSA",
+        "AGE-SECRET-KEY-PQ-1CHAVEFALSA",
+        "AGE-PLUGIN-YUBIKEY-1CHAVEFALSA",
+        "age-secret-key-1chavefalsa",
+    ],
+)
+def test_uma_chave_privada_do_age_e_recusada_sem_aparecer_na_mensagem(privada: str) -> None:
+    # O ``age`` repete na mensagem de erro o valor que recusa, e a máscara do log não conhece a
+    # chave privada: a recusa vem antes dele, e a mensagem diz só a posição. O controle positivo
+    # é a primeira chave, pública, que passa.
+    mensagem = _erro(_ambiente(AGE_RECIPIENTS=f"age1primeira {privada}"))
+
+    assert mensagem == (
+        "a chave 2 de AGE_RECIPIENTS é uma chave privada do age; o backup só precisa da "
+        "pública (age1...)"
+    )
+    assert privada.lower() not in mensagem.lower()
+
+
+@pytest.mark.parametrize(
     ("endpoint", "provedor"),
     [
         ("https://conta.r2.cloudflarestorage.com", "Cloudflare"),

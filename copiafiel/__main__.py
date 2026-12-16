@@ -76,7 +76,17 @@ def executar_backup() -> int:
         registro.falha(backup.ETAPA_CONFIGURACAO, str(erro))
         backup.resumir_falha(registro, backup.ETAPA_CONFIGURACAO)
         return _FALHA
-    resultado = backup.executar(configuracao, Registro(configuracao.segredos()))
+    registro = Registro(configuracao.segredos())
+    try:
+        resultado = backup.executar(configuracao, registro)
+    except Exception as erro:
+        # O último recurso, depois da limpeza que o ``executar`` já fez: sem ele, o Python
+        # escreveria o traceback na saída de erro, fora da máscara dos segredos.
+        registro.falha(
+            backup.ETAPA_RESUMO,
+            f"o backup parou num erro inesperado ({type(erro).__name__}): {erro}",
+        )
+        return _FALHA
     return codigo_de_saida(resultado)
 
 

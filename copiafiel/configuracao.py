@@ -73,6 +73,10 @@ BANCO_DA_PROVA = "prova"
 # As chaves do age vêm separadas por espaço, vírgula ou quebra de linha.
 _SEPARADOR_DE_CHAVES = re.compile(r"[\s,]+")
 
+# O começo de toda chave privada do age (``AGE-SECRET-KEY-1``, ``AGE-SECRET-KEY-PQ-1``,
+# ``AGE-PLUGIN-``); a pública começa com ``age1``.
+_PREFIXO_DE_CHAVE_PRIVADA = "AGE-"
+
 
 # ---------------------------------------------------------------------------
 # Tipos
@@ -254,6 +258,14 @@ def ler(ambiente: Mapping[str, str]) -> Configuracao:
     destinatarios = tuple(filter(None, _SEPARADOR_DE_CHAVES.split(valores["AGE_RECIPIENTS"])))
     if not destinatarios:
         raise ErroDeConfiguracao("AGE_RECIPIENTS não traz nenhuma chave")
+    for posicao, chave in enumerate(destinatarios, start=1):
+        # O ``age`` repete na mensagem de erro o valor que recusa, e a máscara do log não conhece
+        # a chave privada: ela é recusada aqui, e a mensagem diz só a posição.
+        if chave.upper().startswith(_PREFIXO_DE_CHAVE_PRIVADA):
+            raise ErroDeConfiguracao(
+                f"a chave {posicao} de AGE_RECIPIENTS é uma chave privada do age; o backup só "
+                "precisa da pública (age1...)"
+            )
 
     endpoint = valores["S3_ENDPOINT"]
     armazenamento = Armazenamento(

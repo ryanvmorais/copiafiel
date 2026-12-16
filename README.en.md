@@ -131,7 +131,7 @@ The date and time are in UTC, and the six random hexadecimal characters make two
 | 2 | Wrong command-line usage, including no subcommand |
 | 3 | The encrypted file was uploaded, but the restore proof failed |
 
-The log says at which step the run failed and whether any file reached the bucket.
+The log says at which step the run failed and whether any file reached the bucket. When the proof fails, the `pg_restore` error goes to the log with the password and the keys masked, and it may carry a piece of the data, such as the row that did not restore.
 
 ### Disk space and time
 

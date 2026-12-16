@@ -131,7 +131,7 @@ A data e a hora são em UTC, e os seis caracteres hexadecimais aleatórios fazem
 | 2 | Uso errado da linha de comando, inclusive sem subcomando |
 | 3 | O arquivo cifrado foi enviado, mas a prova de restauração falhou |
 
-O log diz em que etapa a execução falhou e se algum arquivo chegou ao bucket.
+O log diz em que etapa a execução falhou e se algum arquivo chegou ao bucket. Quando a prova falha, o erro do `pg_restore` vai para o log com a senha e as chaves mascaradas, e pode trazer um trecho dos dados, como a linha que não restaurou.
 
 ### Espaço em disco e tempo
 
