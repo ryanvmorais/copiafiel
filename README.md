@@ -12,15 +12,9 @@
 
 **Instalação:** no Railway, o botão **Deploy on Railway** do [início rápido](#início-rápido) implanta o backup no projeto do banco; em outro agendador, `docker pull ghcr.io/ryanvmorais/copiafiel:pg17`, com a major do seu banco no lugar do 17.
 
-```text
-[origem] servidor 17.12, imagem pg17, banco railway
-[dump] 4.936.340 bytes em 2 s
-[prova] 3 tabelas, 1.250.000 linhas, contagens iguais à origem
-[envio] railway/2026-12-15T19-06-35Z-949d1e.pg17.dump.age, 4.939.199 bytes
-[resumo] backup concluído em 3 s
-```
+![Cópia Fiel: um terminal roda a imagem pg17 com docker run, o log mostra a prova com 3 tabelas e 1.540 linhas iguais à origem, e a recuperação com rclone, age e pg_restore termina com a contagem 1540 na cópia restaurada](docs/images/copiafiel-postgres-backup-restore-terminal-demo.svg)
 
-_Saída real da imagem pg17 contra um banco de teste com 1,25 milhão de linhas em três tabelas: uma linha por etapa, com os totais que provam que o dump voltou inteiro._
+_Execução real da imagem pg17 contra o banco do teste de ponta a ponta (3 tabelas, 1.540 linhas): o backup, uma linha por etapa, e depois a [recuperação](#recuperar-um-backup) deste README, com a soma das contagens na cópia restaurada._
 
 O backup que o provedor do banco faz fica na mesma conta do banco, e quase ninguém confere se ele volta. Um dump pode sair truncado, depender de uma extensão que o servidor novo não tem ou parar no meio por falta de disco, e o defeito só aparece no dia do incidente, quando a cópia é a única saída. Testar a restauração à mão, toda semana, é o tipo de tarefa que ninguém mantém.
 
@@ -174,6 +168,16 @@ SELECT pg_size_pretty(pg_database_size(current_database()));
 e deixe livre ao menos o dobro desse valor, mais 1 GB para o WAL do Postgres temporário. Sem espaço, a prova falha, e a execução sai com o código 3 se o arquivo cifrado chegou ao bucket, ou com o 1 se não chegou. No Railway, o disco efêmero de um serviço vai até 100 GB.
 
 A prova restaura o banco inteiro a cada execução, e o dump anda no passo da restauração; a contagem lê cada tabela da origem uma vez. Agende fora do horário de pico.
+
+```text
+[origem] servidor 17.12, imagem pg17, banco railway
+[dump] 4.936.340 bytes em 2 s
+[prova] 3 tabelas, 1.250.000 linhas, contagens iguais à origem
+[envio] railway/2026-12-15T19-06-35Z-949d1e.pg17.dump.age, 4.939.199 bytes
+[resumo] backup concluído em 3 s
+```
+
+_Saída real da imagem pg17 contra um banco de teste maior que o da demonstração do topo, com 1,25 milhão de linhas em três tabelas: o dump, a prova, a cifra e o envio em 3 s._
 
 ### Extensões
 
