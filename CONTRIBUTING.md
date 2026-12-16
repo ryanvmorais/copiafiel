@@ -20,6 +20,7 @@ O projeto usa o [uv](https://docs.astral.sh/uv/). Os comandos para criar o ambie
 - **Idioma:** código, comentários, mensagens de commit e documentação são em português. O `README.en.md` é a tradução fiel do `README.md` e muda no mesmo pull request.
 - **Commits:** [Conventional Commits](https://www.conventionalcommits.org/pt-br/) (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `ci:`, `chore:`). Os pull requests são integrados com squash.
 - **Issues e PRs:** um bug ou uma ideia começa como issue; o PR que a resolve diz `Closes #N`, para a issue fechar no merge. Uma correção trivial pode ir direto para um PR.
+- **CHANGELOG:** toda mudança que quem usa a imagem nota entra no `[Unreleased]` do [CHANGELOG.md](CHANGELOG.md) no mesmo pull request que a faz. O que conta como quebra de compatibilidade está em [docs/estabilidade.md](docs/estabilidade.md).
 - **Mudanças de design:** funcionalidade nova é desenhada como spec em [specs/](specs/) antes da implementação (requirements, design, tasks).
 - **Testes:** nenhum teste fala com a rede real, e nenhum espera de verdade (sleep, backoff, timeout).
 - **Textos sobre vulnerabilidades:** descreva a falha, quem é atingido e a correção. Nunca inclua passo a passo de ataque, código de exploração nem dado real de vítima.
