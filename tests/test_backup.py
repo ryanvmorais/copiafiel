@@ -908,7 +908,7 @@ def test_a_major_diferente_falha_antes_do_dump_e_nomeia_a_imagem(
     assert cenario.executor.de("rclone") == []
     assert capsys.readouterr().err == (
         "[origem] o servidor é do PostgreSQL 16 e esta imagem é a pg17; use a imagem "
-        "copiafiel:pg16, da major do servidor\n"
+        "ghcr.io/ryanvmorais/copiafiel:pg16, da major do servidor\n"
         "[resumo] o backup falhou na etapa origem; nada foi enviado ao bucket\n"
     )
 

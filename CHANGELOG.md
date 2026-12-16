@@ -6,6 +6,10 @@ Os marcos `v0.N` são as etapas em que o projeto foi construído, cada uma desen
 
 ## [Unreleased]
 
+### Alterado
+
+- Quando o servidor é de outra major, o log nomeia a imagem certa com o registro, como `ghcr.io/ryanvmorais/copiafiel:pg16`, pronta para o `docker pull`.
+
 ## [1.0.1] - 2026-12-16
 
 Substitui a `1.0.0`, cuja publicação parou nas atestações. O backup, as variáveis, os códigos de saída e o nome do objeto são os mesmos da `1.0.0`; quem fixou uma `1.0.0-pgNN` troca pela `1.0.1-pgNN`.

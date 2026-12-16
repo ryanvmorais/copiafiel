@@ -195,8 +195,8 @@ def conferir_major(executor: Executor, configuracao: Configuracao) -> Versoes:
         raise FalhaNaEtapa(
             ETAPA,
             f"o servidor é do PostgreSQL {major_do_servidor} e esta imagem é a "
-            f"pg{major_da_imagem}; use a imagem copiafiel:pg{major_do_servidor}, da major do "
-            "servidor",
+            f"pg{major_da_imagem}; use a imagem ghcr.io/ryanvmorais/copiafiel:"
+            f"pg{major_do_servidor}, da major do servidor",
         )
     return Versoes(servidor=f"{major_do_servidor}.{minor}", major=major_da_imagem)
 
