@@ -1,6 +1,6 @@
 ---
 feature: Template do Railway que agenda o backup a partir da imagem publicada
-status: em andamento
+status: concluído
 date: 2026-12-15
 related:
   - 002-backup/requirements.md
@@ -56,7 +56,7 @@ O Railway só puxa imagem de registro privado com credencial e no plano Pro; o t
 
 - **Given** o formulário do template
   **When** a pessoa o abre
-  **Then** a `DATABASE_URL` já vem como referência à variável do serviço PostgreSQL do projeto, nunca com o valor copiado; `AGE_RECIPIENTS`, `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID` e `S3_SECRET_ACCESS_KEY` são pedidas como obrigatórias; `S3_PREFIX` e `S3_REGION` vêm opcionais, com os padrões do programa; e cada variável traz uma descrição de uma linha coerente com a tabela de variáveis do README.
+  **Then** a `DATABASE_URL` é pedida como obrigatória e sem valor, e a descrição dela traz a referência a escrever, `${{Postgres.DATABASE_URL}}`, com o nome do serviço PostgreSQL do projeto, nunca o valor copiado (o marketplace recusa um template cuja variável referencia um serviço de fora dele); `AGE_RECIPIENTS`, `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID` e `S3_SECRET_ACCESS_KEY` são pedidas como obrigatórias; `S3_PREFIX` e `S3_REGION` vêm opcionais, com os padrões do programa; e cada variável traz uma descrição de uma linha coerente com a tabela de variáveis do README.
 - **Given** o template e as variáveis que o programa lê
   **When** o programa ganha, renomeia ou deixa de ler uma variável
   **Then** um teste do repositório falha até a descrição do template e o README acompanharem.
@@ -71,7 +71,7 @@ O Railway só puxa imagem de registro privado com credencial e no plano Pro; o t
 
 - **Given** o serviço criado pelo template, na tag `pgNN`
   **When** uma versão nova é publicada e a `pgNN` passa a apontar para ela
-  **Then** o README diz como a imagem nova chega ao serviço no Railway, e a execução seguinte a isso mostra no log a versão nova.
+  **Then** o README diz como a imagem nova chega ao serviço no Railway e onde ver qual versão rodou: o digest da imagem na implantação do Railway, que a página do pacote no GHCR liga à tag `X.Y.Z-pgNN` (o log do programa não traz a versão, e esta spec não muda o programa, RNF-03).
 - **Given** quem quer uma versão que não muda
   **When** lê o README
   **Then** encontra como trocar a imagem do serviço para a tag fixa `X.Y.Z-pgNN`, e o que perde com isso (as correções chegam só quando a tag é trocada à mão).
@@ -120,7 +120,7 @@ O template não depende do plano Pro do Railway nem de credencial de registro: a
 
 ### RNF-02 — A URL do banco só por referência
 
-O template nunca guarda a URL do banco nem um segredo do armazenamento: a `DATABASE_URL` é uma referência ao serviço PostgreSQL do projeto, e as chaves do armazenamento ficam vazias até a pessoa preenchê-las. Critério: a definição do template, conferida no RF-07, tem a `DATABASE_URL` como referência e as variáveis `S3_ACCESS_KEY_ID` e `S3_SECRET_ACCESS_KEY` sem valor.
+O template nunca guarda a URL do banco nem um segredo do armazenamento: a `DATABASE_URL` é uma referência ao serviço PostgreSQL do projeto, escrita pela pessoa no formulário, e as chaves do armazenamento ficam vazias até a pessoa preenchê-las. Critério: a definição do template, conferida no RF-07, tem a `DATABASE_URL`, a `S3_ACCESS_KEY_ID` e a `S3_SECRET_ACCESS_KEY` sem valor, e o serviço implantado tem a `DATABASE_URL` como referência.
 
 ### RNF-03 — O pacote e a imagem não mudam
 

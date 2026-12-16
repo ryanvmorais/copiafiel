@@ -1,6 +1,6 @@
 # Stack
 
-Mapa das tecnologias que sustentam o Cópia Fiel: o que cada uma faz, por que foi escolhida e o que estudar para mexer no projeto. Não é exaustivo: o `uv.lock` tem o grafo completo de dependências, e as specs em [specs/002-backup/](../specs/002-backup/) e [specs/003-publicacao/](../specs/003-publicacao/) têm os ADRs; um ADR citado aqui é da 002, salvo quando o texto diz outra. As versões citadas são só a major e o piso do runtime; a versão exata está no lock, nos Dockerfiles e no `docker/instalar.sh`.
+Mapa das tecnologias que sustentam o Cópia Fiel: o que cada uma faz, por que foi escolhida e o que estudar para mexer no projeto. Não é exaustivo: o `uv.lock` tem o grafo completo de dependências, e as specs em [specs/002-backup/](../specs/002-backup/), [specs/003-publicacao/](../specs/003-publicacao/) e [specs/004-template-railway/](../specs/004-template-railway/) têm os ADRs; um ADR citado aqui é da 002, salvo quando o texto diz outra. As versões citadas são só a major e o piso do runtime; a versão exata está no lock, nos Dockerfiles e no `docker/instalar.sh`.
 
 Como as partes se ligam: um agendador (o cron do Railway, ou qualquer um que rode um contêiner) dispara a imagem da major do banco; dentro dela, um programa Python, só com a biblioteca padrão, chama as ferramentas do Postgres, o `age` e o `rclone`.
 
@@ -126,6 +126,18 @@ tag vX.Y.Z -> conferir  (a tag, as versões do código e o commit na main)
 **Estudar:** o modo `posix`, as variáveis de acesso, a recusa da região `auto`.
 
 **Docs:** <https://github.com/versity/versitygw>
+
+## Agendamento
+
+### Railway: cron, template e atualização automática
+
+**O que é:** a plataforma onde o backup costuma rodar. O serviço com **Cron Schedule** sobe o contêiner na hora marcada, em UTC, e não tem restart policy: a execução que falha espera a seguinte. O template "Cópia Fiel" do marketplace cria esse serviço no projeto do banco, a partir da imagem `pg18`, com a agenda `0 3 * * *` e a atualização automática da imagem, que reimplanta o serviço quando a tag passa a apontar para outro digest (spec 004).
+
+**Por que este:** o Railway roda a imagem publicada sem credencial de registro, liga o backup ao banco pela rede privada e pela referência `${{Postgres.DATABASE_URL}}`, e o template troca o fork e a construção por um formulário. O marketplace recusa um template cuja variável referencia um serviço de fora dele, por isso a `DATABASE_URL` vem vazia e a pessoa escreve a referência. A tabela de variáveis do README é o contrato do formulário (ADR-4 da 004), conferido pelo `tests/test_template_railway.py`.
+
+**Estudar:** referências entre serviços (`${{Servico.VARIAVEL}}`), o Cron Schedule e o **Run now**, a atualização automática de imagem e as janelas dela, o editor de templates e os requisitos de publicação, e a CLI (`railway cron run`, `railway templates`).
+
+**Docs:** <https://docs.railway.com/reference/cron-jobs>, <https://docs.railway.com/templates/create>, <https://docs.railway.com/deployments/image-auto-updates>
 
 ## Publicação
 

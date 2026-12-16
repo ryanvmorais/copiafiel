@@ -1,17 +1,20 @@
 """
-Testes que amarram a tabela de variáveis do README ao que o programa lê.
+Testes que amarram o caminho do template do Railway no README ao programa e às imagens.
 
 A tabela de variáveis é o contrato do template do Railway (spec 004, ADR-4): o formulário do
 template pede as variáveis dela, com as mesmas obrigatórias. Os testes descobrem as variáveis pelo
 comportamento do ``configuracao.ler`` (ADR-6): um ambiente que anota cada nome consultado diz o
 que o programa lê, e tirar uma variável de cada vez diz se ela é obrigatória. O resultado é
-comparado com a tabela dos dois READMEs.
+comparado com a tabela dos dois READMEs. O botão "Deploy on Railway" tem o formato do ADR-5 e o
+mesmo endereço nos dois READMEs, e a imagem do caminho do template é uma ``pgNN`` que este
+repositório constrói (RF-05, RF-08).
 Isolamento: ``ler`` recebe o ambiente como mapeamento, e nenhum teste muda o ambiente do
-processo; dos arquivos, só os dois READMEs são lidos.
+processo; dos arquivos, só os dois READMEs e a pasta ``docker/`` são lidos.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 
@@ -42,6 +45,26 @@ _OBRIGATORIAS = {
     "S3_ACCESS_KEY_ID",
     "S3_SECRET_ACCESS_KEY",
 }
+
+# Por README: o título da subseção do caminho do template no início rápido.
+_SECOES_DO_TEMPLATE = {
+    "README.md": "### No Railway, pelo template",
+    "README.en.md": "### On Railway, with the template",
+}
+
+# O botão do ADR-5: a imagem oficial do Railway, com o link do template entre os parênteses.
+_BOTAO = re.compile(
+    r"\[!\[Deploy on Railway\]\(https://railway\.com/button\.svg\)\]\((?P<endereco>[^)\s]+)\)"
+)
+
+# O endereço do ADR-5: o código do template e a campanha ``copiafiel``.
+_ENDERECO = re.compile(
+    r"https://railway\.com/new/template/[a-z0-9-]+"
+    r"\?utm_medium=integration&utm_source=button&utm_campaign=copiafiel"
+)
+
+# A imagem publicada citada no README, com a tag.
+_IMAGEM = re.compile(r"ghcr\.io/ryanvmorais/copiafiel:(?P<tag>[\w.-]+)")
 
 
 # ---------------------------------------------------------------------------
@@ -174,6 +197,26 @@ def _variaveis_da_tabela(caminho: Path, titulo: str, sim: str) -> dict[str, bool
     return variaveis
 
 
+def _secao(caminho: Path, titulo: str) -> str:
+    """
+    Lê uma subseção de um README, do título até o título seguinte.
+
+    Args:
+        caminho (Path): o README.
+        titulo (str): o título da subseção, com os ``#``.
+
+    Returns:
+        str: as linhas da subseção, sem o título.
+    """
+    linhas = caminho.read_text(encoding="utf-8").splitlines()
+    inicio = linhas.index(titulo) + 1
+    fim = next(
+        (posicao for posicao in range(inicio, len(linhas)) if linhas[posicao].startswith("#")),
+        len(linhas),
+    )
+    return "\n".join(linhas[inicio:fim])
+
+
 # ---------------------------------------------------------------------------
 # Testes
 # ---------------------------------------------------------------------------
@@ -192,3 +235,35 @@ def test_a_tabela_de_variaveis_e_a_que_o_programa_le(nome_do_arquivo: str) -> No
     tabela = _variaveis_da_tabela(_RAIZ / nome_do_arquivo, titulo, sim)
 
     assert tabela == _variaveis_do_programa()
+
+
+def test_os_dois_readmes_tem_um_botao_com_o_mesmo_endereco_do_template() -> None:
+    enderecos = {
+        nome: [botao["endereco"] for botao in _BOTAO.finditer((_RAIZ / nome).read_text("utf-8"))]
+        for nome in sorted(_SECOES_DO_TEMPLATE)
+    }
+
+    assert all(len(lista) == 1 for lista in enderecos.values()), enderecos
+    assert all(_ENDERECO.fullmatch(lista[0]) for lista in enderecos.values()), enderecos
+    assert enderecos["README.md"] == enderecos["README.en.md"]
+    # O único botão de cada README fica no caminho do template do início rápido (RF-05).
+    for nome, titulo in _SECOES_DO_TEMPLATE.items():
+        assert _BOTAO.search(_secao(_RAIZ / nome, titulo)), (
+            f"o botão está fora da subseção em {nome}"
+        )
+
+
+@pytest.mark.parametrize("nome_do_arquivo", sorted(_SECOES_DO_TEMPLATE))
+def test_a_imagem_do_caminho_do_template_e_uma_pgnn_que_o_repositorio_constroi(
+    nome_do_arquivo: str,
+) -> None:
+    secao = _secao(_RAIZ / nome_do_arquivo, _SECOES_DO_TEMPLATE[nome_do_arquivo])
+
+    tags = [imagem["tag"] for imagem in _IMAGEM.finditer(secao)]
+
+    # Controle positivo: a subseção cita a imagem, então o teste olhou o caminho do template.
+    assert tags, f"a subseção do template em {nome_do_arquivo} não cita a imagem"
+    for tag in tags:
+        major = re.fullmatch(r"pg(\d{2})", tag)
+        assert major, f"{tag!r} não é uma tag pgNN"
+        assert (_RAIZ / "docker" / f"pg{major[1]}" / "Dockerfile").is_file(), tag
