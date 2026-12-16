@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 from falsos import ExecutorFalso, Programa
 
-from copiafiel import __version__
+from copiafiel import __version__, backup
 from copiafiel.__main__ import main
 
 
@@ -101,6 +101,26 @@ def test_backup_com_a_url_malformada_falha_sem_mostrar_a_senha(
         "[configuração] DATABASE_URL malformada: a porta não é um número\n"
         "[resumo] o backup falhou na etapa configuração; nada foi enviado ao bucket\n"
     )
+
+
+def test_um_erro_inesperado_sai_pelo_log_mascarado_e_falha(
+    ambiente: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Sem a captura final, o Python escreveria o traceback na saída de erro, fora da máscara.
+    for nome, valor in VARIAVEIS.items():
+        ambiente.setenv(nome, valor)
+
+    def falhar(*_argumentos: object) -> backup.Resultado:
+        raise ValueError(f"valor inesperado perto de {SENHA}")
+
+    ambiente.setattr(backup, "_etapas", falhar)
+
+    assert main(["backup"]) == 1
+    erro = capsys.readouterr().err
+    assert erro == (
+        "[resumo] o backup parou num erro inesperado (ValueError): valor inesperado perto de ***\n"
+    )
+    assert "Traceback" not in erro
 
 
 def test_backup_com_a_configuracao_completa_passa_da_configuracao(

@@ -12,7 +12,7 @@ Os marcos `v0.N` são as etapas em que o projeto foi construído, cada uma desen
 - **Uma imagem por major do PostgreSQL, da 16 à 19.** Cada versão publica no GHCR a tag `X.Y.Z-pgNN`, que nunca muda de conteúdo, e move a `pgNN` para ela, com a atestação de proveniência e o SBOM de cada imagem. A imagem enviada é a mesma que passou pelo teste de ponta a ponta e pelo Trivy, com o digest preservado.
 - **Só o código 0 é backup bom.** O 1 diz que a execução falhou sem enviar nada, o 2 que a linha de comando foi chamada errado, inclusive sem subcomando, e o 3 que o arquivo cifrado chegou ao bucket, mas a prova de restauração falhou.
 - O programa só grava objetos novos, com nome único, e nunca lê, lista nem apaga o bucket: funciona com uma credencial só de gravação.
-- A senha do banco e as chaves do armazenamento são mascaradas em todo o log, inclusive no erro das ferramentas.
+- A senha do banco e as chaves do armazenamento são mascaradas em todo o log, inclusive no erro das ferramentas e num erro inesperado do programa. Uma chave privada do age colada em `AGE_RECIPIENTS` é recusada sem aparecer no log.
 - O dump em claro nunca toca o disco, e o diretório da execução é apagado no fim, mesmo na falha ou na interrupção.
 - O README traz a recuperação de um backup, num bloco que o teste de ponta a ponta executa.
 - O contrato de versões, em [docs/estabilidade.md](docs/estabilidade.md).
