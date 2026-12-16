@@ -12,15 +12,9 @@
 
 **Install:** on Railway, the **Deploy on Railway** button in the [quick start](#quick-start) deploys the backup into the database's project; with another scheduler, `docker pull ghcr.io/ryanvmorais/copiafiel:pg17`, with your database's major in place of 17.
 
-```text
-[origem] servidor 17.12, imagem pg17, banco railway
-[dump] 4.936.340 bytes em 2 s
-[prova] 3 tabelas, 1.250.000 linhas, contagens iguais à origem
-[envio] railway/2026-12-15T19-06-35Z-949d1e.pg17.dump.age, 4.939.199 bytes
-[resumo] backup concluído em 3 s
-```
+![Cópia Fiel: a terminal runs the pg17 image with docker run, the log shows the proof with 3 tables and 1,540 rows matching the source, and the recovery with rclone, age and pg_restore ends with a count of 1540 in the restored copy](docs/images/copiafiel-postgres-backup-restore-terminal-demo.svg)
 
-_Real output of the pg17 image against a test database with 1.25 million rows in three tables: one line per step (the log is in Portuguese), with the totals that prove the dump came back whole._
+_A real run of the pg17 image against the end-to-end test database (3 tables, 1,540 rows): the backup, one line per step (the log is in Portuguese), then this README's [recovery](#recover-a-backup), with the sum of the counts in the restored copy._
 
 The backup your database provider takes lives in the same account as the database, and almost nobody checks that it comes back. A dump can come out truncated, depend on an extension the new server lacks, or stop halfway for lack of disk, and the defect only shows up on the day of the incident, when the copy is the only way out. Testing the restore by hand, every week, is the kind of chore nobody keeps up.
 
@@ -174,6 +168,16 @@ SELECT pg_size_pretty(pg_database_size(current_database()));
 and leave at least twice that value free, plus 1 GB for the temporary Postgres WAL. Out of space, the proof fails, and the run exits with code 3 if the encrypted file reached the bucket, or with 1 if it did not. On Railway, a service's ephemeral disk goes up to 100 GB.
 
 The proof restores the whole database on every run, and the dump moves at the restore's pace; the count reads each source table once. Schedule it outside peak hours.
+
+```text
+[origem] servidor 17.12, imagem pg17, banco railway
+[dump] 4.936.340 bytes em 2 s
+[prova] 3 tabelas, 1.250.000 linhas, contagens iguais à origem
+[envio] railway/2026-12-15T19-06-35Z-949d1e.pg17.dump.age, 4.939.199 bytes
+[resumo] backup concluído em 3 s
+```
+
+_Real output of the pg17 image against a test database larger than the one in the demo at the top, with 1.25 million rows in three tables (the log is in Portuguese): the dump, the proof, the encryption and the upload in 3 s._
 
 ### Extensions
 
