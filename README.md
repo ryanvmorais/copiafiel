@@ -147,7 +147,11 @@ A prova restaura o banco inteiro a cada execução, e o dump anda no passo da re
 
 ### Extensões
 
-A imagem traz as extensões do pacote oficial do PostgreSQL (o contrib), como `pg_trgm`, `pgcrypto`, `hstore`, `citext`, `uuid-ossp` e `postgres_fdw`. Um banco que usa uma extensão de fora, como PostGIS ou pgvector, faz a prova falhar com o código 3, e o log nomeia o erro do `pg_restore`; o arquivo cifrado chega ao bucket mesmo assim.
+A imagem traz as extensões do pacote oficial do PostgreSQL (o contrib), como `pg_trgm`, `pgcrypto`, `hstore`, `citext`, `uuid-ossp`, `postgres_fdw` e `pg_stat_statements`.
+
+A prova restaura e conta com um papel sem superusuário: o que o dump executa na restauração fica dentro do banco temporário. Antes dela, o superusuário do Postgres temporário cria as extensões que a origem tem no schema `public`, com os scripts da própria imagem. Os comentários e as publicações ficam de fora da prova, porque não guardam dados; o arquivo enviado leva tudo.
+
+A prova falha com o código 3, e o log nomeia o erro, quando o banco usa uma extensão de fora da imagem, como PostGIS ou pgvector, uma extensão que só o superusuário cria fora do schema `public`, um servidor do `postgres_fdw` ou outro objeto que só o superusuário cria fora de uma extensão, como um gatilho de evento (event trigger), uma função em C ou uma classe de operadores. O arquivo cifrado chega ao bucket mesmo assim.
 
 ## Recuperar um backup
 

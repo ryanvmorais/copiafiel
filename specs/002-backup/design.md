@@ -86,7 +86,7 @@ Confere a major: `SHOW server_version_num` pelo `psql`, comparada com a do `pg_d
 
 ### `prova.py`
 
-Cria o diretório da execução com `tempfile.mkdtemp` (permissão `0700`) e, dentro dele, o Postgres temporário: `initdb` com autenticação `trust` e `pg_ctl start` com `listen_addresses=''`, o socket no diretório da execução e `fsync`, `full_page_writes` e `synchronous_commit` desligados, porque o dado é descartado no fim. Cria o banco de destino com a codificação e o locale da origem, a partir do `template0`. O `pg_restore` roda com `--exit-on-error --no-owner --no-privileges` lendo da entrada padrão. Ao fim, conta as mesmas tabelas e compara: a prova passa só com a restauração sem erro e as contagens iguais (RF-05, ADR-5).
+Cria o diretório da execução com `tempfile.mkdtemp` (permissão `0700`) e, dentro dele, o Postgres temporário: `initdb` com autenticação `trust` e `pg_ctl start` com `listen_addresses=''`, o socket no diretório da execução e `fsync`, `full_page_writes` e `synchronous_commit` desligados, porque o dado é descartado no fim. Cria o banco de destino com a codificação e o locale da origem, a partir do `template0`. O `pg_restore` roda com `--exit-on-error --no-owner --no-privileges` lendo da entrada padrão, com um papel sem superusuário (desvio 19). Ao fim, conta as mesmas tabelas e compara: a prova passa só com a restauração sem erro e as contagens iguais (RF-05, ADR-5).
 
 ### `backup.py`
 
@@ -187,10 +187,10 @@ O README traz, na seção "Recuperar um backup", o roteiro que o teste de ponta 
 
 ### ADR-5 — A prova roda num Postgres temporário só por socket
 
-**Decisão.** `initdb` no diretório da execução, sem porta TCP, com o socket num diretório `0700` e a durabilidade desligada; banco criado com a codificação e o locale da origem; `pg_restore --exit-on-error --no-owner --no-privileges`.
+**Decisão.** `initdb` no diretório da execução, sem porta TCP, com o socket num diretório `0700` e a durabilidade desligada; banco criado com a codificação e o locale da origem; `pg_restore --exit-on-error --no-owner --no-privileges`, com o papel `restauracao`, sem superusuário, dono do banco da prova (desvio 19).
 **Alternativas.** (a) restaurar num segundo servidor, fora do contêiner; (b) `pg_restore --list` (lê o índice, não restaura).
 **Porquê.** Só a restauração completa prova o dump. Sem porta, nada de fora alcança o temporário; a autenticação `trust` vale só para quem acessa o diretório do socket, o próprio usuário. Sem `--no-owner` e `--no-privileges`, a restauração pararia nos papéis que o temporário não tem (decisão resolvida 9). A durabilidade desligada encurta a prova, e o dado é descartado no fim.
-**Trade-off.** A prova dobra o trabalho de disco e de CPU no contêiner (RNF-05) e não confere donos nem permissões.
+**Trade-off.** A prova dobra o trabalho de disco e de CPU no contêiner (RNF-05) e não confere donos, permissões, comentários nem publicações.
 
 ### ADR-6 — O dump passa por pipe e não toca o disco em claro
 
@@ -274,7 +274,7 @@ O README traz, na seção "Recuperar um backup", o roteiro que o teste de ponta 
 
 | Risco | Mitigação |
 | --- | --- |
-| A origem usa uma extensão que a imagem não tem (PostGIS, pgvector) | A prova falha com o código 3 e o log nomeia o erro do `pg_restore`; o README diz que a imagem traz só as extensões do pacote oficial (contrib) |
+| A origem usa uma extensão que a imagem não tem (PostGIS, pgvector), ou algo que só o superusuário cria e a prova não prepara (extensão fora do `public`, gatilho de evento, servidor do `postgres_fdw`) | A prova falha com o código 3 e o log nomeia o erro do `pg_restore`; o README diz que a imagem traz só as extensões do pacote oficial (contrib) e o que a prova sem superusuário não restaura |
 | A origem usa um locale que a imagem não tem | A criação do banco de destino falha, a prova termina com o código 3 e o log nomeia o locale |
 | O agendador mata o contêiner sem `SIGTERM` (`SIGKILL`) | Nenhum código roda depois disso; o sistema de arquivos do contêiner é descartado com ele |
 | Banco grande: o dump anda no passo da restauração, e a contagem varre cada tabela | O README pede agendar fora do pico e mostra como estimar o espaço (RNF-05) |
@@ -338,6 +338,7 @@ O mesmo roteiro roda com a origem numa major diferente da imagem, esperando o c�
 16. **O teste das imagens também confere o Dependabot (ADR-3, RNF-04).** Além dos Dockerfiles, o `tests/test_docker.py` confere que o `dependabot.yml` tem um bloco `docker` por major, na ordem: uma pasta nova sem bloco ficaria com o digest parado. Cada bloco ignora a subida de major, para a pasta `pg17` não virar 18.
 17. **O bloco de recuperação é lido por um auxiliar comum (ADR-15).** O `tests/recuperacao.py` extrai o bloco `bash` da seção de recuperação de cada README; o teste dos READMEs e o de ponta a ponta o usam, e o layout não previa esse arquivo.
 18. **O README também diz como agendar no Railway e o que não é testado (RF-11, RNF-05).** Além do que a Etapa 4 listava, o início rápido termina no passo de agendamento (a variável `RAILWAY_DOCKERFILE_PATH` e o "Cron Schedule" do Railway, ou outro agendador), e "Escopo e limitações" diz que as credenciais e as travas dos provedores seguem a documentação oficial deles, sem teste no CI, que envia a um S3 local. O `SECURITY.md` ganha, no escopo, a execução que apague ou sobrescreva um objeto do bucket (RF-07).
+19. **A prova restaura com um papel sem superusuário (ADR-5, issue #20).** O dump é conteúdo da origem, e a restauração executa parte dele (funções de índices, restrições e visões materializadas); com o superusuário do temporário, esse conteúdo rodaria com mais privilégio do que a prova precisa, no mesmo usuário do sistema que guarda as credenciais. O superusuário `copiafiel` agora só cria o papel `restauracao` (`NOSUPERUSER BYPASSRLS`, para a contagem ver as mesmas linhas que antes numa tabela com `FORCE ROW LEVEL SECURITY`), o banco da prova, dono dele, e as extensões que a origem tem no schema `public`, lidas na sessão do snapshot e criadas com `CASCADE`, com os scripts da imagem, antes de qualquer conteúdo do dump. O servidor sobe sem `PGHOST`, `PGUSER` e `PGDATABASE` no ambiente, para um cliente que rode dentro dele não ter o superusuário como padrão. O `pg_restore` e a contagem conectam com o papel (`--username` e `PGUSER`), a contagem fixa o `search_path` no `pg_catalog` (uma função do dump com o mesmo nome não forja o número), os nomes das extensões só passam com letras, dígitos, `_` e `-`, e o `pg_restore` deixa de fora os comentários (o de uma extensão só o dono muda), as publicações (a de todas as tabelas pede superusuário) e as assinaturas. Medido na imagem `postgres:17-trixie` em 2026-12-16: só com o papel, 25 extensões do contrib faziam a prova falhar, entre elas `pg_stat_statements`, `postgres_fdw` e `dblink`; com as extensões criadas antes, todo o contrib no `public` passa, e falham o gatilho de evento, a extensão não confiável fora do `public` e o servidor do `postgres_fdw`. O papel não reconecta como superusuário pelo `dblink` (a conexão sem senha é recusada a quem não é superusuário) e não roda `COPY ... PROGRAM`.
 
 ## Notas de implementação
 

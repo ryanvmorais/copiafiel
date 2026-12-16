@@ -64,6 +64,7 @@ uv lock --upgrade-package ruff
 - ⚠️ O dump nunca chega ao armazenamento sem cifra, e nada dele fica em claro no contêiner depois da execução, nem quando ela falha ou é interrompida. O `SECURITY.md` promete isso.
 - ⚠️ A senha da URL do banco e as chaves do armazenamento nunca aparecem no log, numa mensagem de erro, num arquivo ou na linha de comando de um processo; cada processo recebe só as variáveis que usa.
 - ⚠️ A chave privada do age nunca é necessária no contêiner: ele só cifra, com a pública.
+- ⚠️ O conteúdo do dump nunca roda como superusuário na prova: o `pg_restore` e a contagem conectam com o papel `restauracao`, e o superusuário do temporário só cria esse papel, o banco da prova e as extensões da origem, antes do dump.
 - ⚠️ O programa nunca lê, lista nem apaga o bucket: envia com nome único e sem o HEAD, para a credencial só precisar gravar (ADR-8).
 - ⚠️ Só o código 0 diz que o dump, a prova, a cifra e o envio deram certo; a prova que falha sobe o arquivo cifrado mesmo assim e sai com 3 (ADR-10).
 - ⚠️ O bloco `bash` da seção de recuperação do README é executado pelo teste de ponta a ponta: mudá-lo muda o teste, e o do `README.en.md` precisa ser idêntico.

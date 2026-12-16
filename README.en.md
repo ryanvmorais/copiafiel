@@ -147,7 +147,11 @@ The proof restores the whole database on every run, and the dump moves at the re
 
 ### Extensions
 
-The image carries the extensions of the official PostgreSQL package (contrib), such as `pg_trgm`, `pgcrypto`, `hstore`, `citext`, `uuid-ossp` and `postgres_fdw`. A database that uses an outside extension, such as PostGIS or pgvector, makes the proof fail with code 3, and the log names the `pg_restore` error; the encrypted file still reaches the bucket.
+The image carries the extensions of the official PostgreSQL package (contrib), such as `pg_trgm`, `pgcrypto`, `hstore`, `citext`, `uuid-ossp`, `postgres_fdw` and `pg_stat_statements`.
+
+The proof restores and counts with a role that is not a superuser: what the dump runs during the restore stays inside the temporary database. Before it, the superuser of the temporary Postgres creates the extensions the source has in the `public` schema, with the image's own scripts. Comments and publications are left out of the proof, because they hold no data; the uploaded file carries everything.
+
+The proof fails with code 3, and the log names the error, when the database uses an extension from outside the image, such as PostGIS or pgvector, an extension only a superuser creates outside the `public` schema, a `postgres_fdw` server or another object only a superuser creates outside an extension, such as an event trigger, a C function or an operator class. The encrypted file still reaches the bucket.
 
 ## Recover a backup
 

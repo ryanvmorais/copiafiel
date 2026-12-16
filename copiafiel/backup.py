@@ -245,7 +245,7 @@ def _etapas(
     andamento.diretorio = tempfile.mkdtemp(prefix="copiafiel-")
     temporario = prova.preparar(configuracao, andamento.diretorio)
     andamento.temporario = temporario
-    restauracao = _iniciar_prova(executor, registro, temporario, sessao.locale)
+    restauracao = _iniciar_prova(executor, registro, temporario, sessao)
 
     arquivo = os.path.join(andamento.diretorio, _ARQUIVO_CIFRADO)
     inicio_do_dump = time.monotonic()
@@ -319,7 +319,10 @@ def validar_chaves(executor: Executor, configuracao: Configuracao) -> None:
 
 
 def _iniciar_prova(
-    executor: Executor, registro: Registro, temporario: prova.Temporario, locale: origem.Locale
+    executor: Executor,
+    registro: Registro,
+    temporario: prova.Temporario,
+    sessao: origem.SessaoDoSnapshot,
 ) -> Processo | None:
     """
     Sobe o Postgres temporário e abre o ``pg_restore``; a falha vai para o log e não interrompe.
@@ -328,13 +331,13 @@ def _iniciar_prova(
         executor (Executor): quem abre os processos.
         registro (Registro): o log.
         temporario (prova.Temporario): os caminhos e o ambiente do temporário.
-        locale (origem.Locale): a codificação e o locale da origem.
+        sessao (origem.SessaoDoSnapshot): o locale e as extensões da origem.
 
     Returns:
         Processo | None: o ``pg_restore`` esperando o dump, ou ``None`` se a prova já falhou.
     """
     try:
-        prova.iniciar(executor, temporario, locale)
+        prova.iniciar(executor, temporario, sessao.locale, sessao.extensoes)
         return prova.abrir_restauracao(executor, temporario)
     except FalhaNaEtapa as falha:
         registro.falha(falha.etapa, falha.mensagem)

@@ -52,6 +52,10 @@ PSQL_DE_UM_VALOR = (
 # ``pg_dump (PostgreSQL) 17.6 (Debian 17.6-1.pgdg13+1)``: a major é o número depois do nome.
 _VERSAO_DO_PG_DUMP = re.compile(r"\(PostgreSQL\) (\d+)")
 
+# O nome de uma extensão, como o do pacote: letras, dígitos, ``_`` e ``-`` (``uuid-ossp``). O nome
+# vai para um comando do superusuário do temporário, e o que fugir disso faz a sessão falhar.
+_NOME_DE_EXTENSAO = re.compile(r"[A-Za-z0-9_-]{1,63}")
+
 # A linha que o ``\echo`` escreve depois de cada lote de comandos da sessão: a leitura vai até
 # ela. Nenhuma resposta a confunde, porque toda resposta da sessão é um identificador de snapshot
 # ou um array JSON.
@@ -63,8 +67,12 @@ CODIFICACAO_DO_CLIENTE = "SET client_encoding TO 'UTF8';\n"
 # Gera um ``SELECT count(*)`` por tabela comum e o ``\gexec`` roda cada um; cada resposta é uma
 # linha ``["schema", "tabela", N]``. Ficam de fora os catálogos e as tabelas temporárias, que o
 # ``pg_dump`` não leva (as de outra sessão nem podem ser lidas). Serve à origem e ao temporário.
+# O ``search_path`` só com o catálogo, e as funções qualificadas: uma função do banco com o mesmo
+# nome (no temporário, vinda do dump) não entra na consulta nem na contagem que ela gera.
 CONTAR_TABELAS = (
-    "SELECT format('SELECT json_build_array(%L, %L, count(*)) FROM %I.%I', "
+    "SET search_path = pg_catalog, pg_temp;\n"
+    "SELECT pg_catalog.format("
+    "'SELECT pg_catalog.json_build_array(%L, %L, pg_catalog.count(*)) FROM %I.%I', "
     "n.nspname, c.relname, n.nspname, c.relname) "
     "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
     "WHERE c.relkind = 'r' AND c.relpersistence <> 't' "
@@ -72,13 +80,17 @@ CONTAR_TABELAS = (
     "ORDER BY n.nspname, c.relname \\gexec\n"
 )
 
-# O começo da sessão: a transação do snapshot, o identificador dele e a codificação e o locale do
-# banco, que o Postgres temporário copia.
+# O começo da sessão: a transação do snapshot, o identificador dele, a codificação e o locale do
+# banco, que o Postgres temporário copia, e as extensões do schema ``public``, que o superusuário
+# do temporário cria antes da restauração (o ``plpgsql`` já vem em todo banco).
 _ABRIR_SNAPSHOT = (
     CODIFICACAO_DO_CLIENTE + "BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY;\n"
     "SELECT pg_export_snapshot();\n"
     "SELECT json_build_array(pg_encoding_to_char(encoding), datcollate, datctype) "
     "FROM pg_database WHERE datname = current_database();\n"
+    "SELECT coalesce(json_agg(e.extname ORDER BY e.extname), '[]') "
+    "FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace "
+    "WHERE n.nspname = 'public' AND e.extname <> 'plpgsql';\n"
 )
 
 
@@ -201,11 +213,12 @@ class SessaoDoSnapshot:
     Attributes:
         snapshot (str): o identificador que o ``pg_dump --snapshot`` usa.
         locale (Locale): a codificação e o locale do banco.
+        extensoes (tuple[str, ...]): as extensões do schema ``public``, sem o ``plpgsql``.
     """
 
     def __init__(self, processo: Processo) -> None:
         """
-        Abre a transação, exporta o snapshot e lê a codificação e o locale do banco.
+        Abre a transação, exporta o snapshot e lê o locale e as extensões do banco.
 
         Args:
             processo (Processo): o ``psql`` com a entrada e a saída em pipe.
@@ -216,12 +229,18 @@ class SessaoDoSnapshot:
         self._processo = processo
         respostas = self._trocar(_ABRIR_SNAPSHOT)
         try:
-            snapshot, locale = respostas
+            snapshot, locale, extensoes = respostas
             codificacao, collate, ctype = json.loads(locale)
+            nomes = json.loads(extensoes)
+            if not isinstance(nomes, list) or not all(
+                isinstance(nome, str) and _NOME_DE_EXTENSAO.fullmatch(nome) for nome in nomes
+            ):
+                raise TypeError(extensoes)
         except (ValueError, TypeError):
             raise FalhaNaEtapa(ETAPA, "a sessão do snapshot respondeu fora do esperado") from None
         self.snapshot: str = snapshot
         self.locale = Locale(codificacao=codificacao, collate=collate, ctype=ctype)
+        self.extensoes: tuple[str, ...] = tuple(nomes)
 
     def contar(self) -> Contagem:
         """

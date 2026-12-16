@@ -13,6 +13,7 @@ Os marcos `v0.N` são as etapas em que o projeto foi construído, cada uma desen
 - **Só o código 0 é backup bom.** O 1 diz que a execução falhou sem enviar nada, o 2 que a linha de comando foi chamada errado, inclusive sem subcomando, e o 3 que o arquivo cifrado chegou ao bucket, mas a prova de restauração falhou.
 - O programa só grava objetos novos, com nome único, e nunca lê, lista nem apaga o bucket: funciona com uma credencial só de gravação.
 - A senha do banco e as chaves do armazenamento são mascaradas em todo o log, inclusive no erro das ferramentas e num erro inesperado do programa. Uma chave privada do age colada em `AGE_RECIPIENTS` é recusada sem aparecer no log.
+- A prova de restauração roda o conteúdo do dump com um papel sem superusuário. Antes dela, o superusuário do Postgres temporário cria as extensões que a origem tem no schema `public`, com os scripts da imagem.
 - O dump em claro nunca toca o disco, e o diretório da execução é apagado no fim, mesmo na falha ou na interrupção.
 - O README traz a recuperação de um backup, num bloco que o teste de ponta a ponta executa.
 - O contrato de versões, em [docs/estabilidade.md](docs/estabilidade.md).

@@ -62,8 +62,13 @@ _NOME_DE_PARAMETRO = re.compile(r"[a-z_]{1,40}")
 # O sufixo do host dos endpoints do R2, que o rclone trata como provedor próprio.
 _SUFIXO_R2 = "r2.cloudflarestorage.com"
 
-# O usuário dono do Postgres temporário da prova de restauração.
+# O usuário dono do Postgres temporário da prova de restauração, superusuário dele: só cria o
+# papel da prova, o banco e as extensões, antes de qualquer conteúdo do dump.
 USUARIO_TEMPORARIO = "copiafiel"
+
+# O papel que restaura e conta, sem superusuário: o dump é conteúdo da origem, e o que ele executa
+# na restauração fica dentro do banco, sem alcançar o sistema nem o ambiente do programa.
+PAPEL_DA_PROVA = "restauracao"
 
 # O banco do Postgres temporário onde o dump é restaurado. O nome é fixo: o ``pg_restore`` sem
 # ``--create`` restaura em qualquer banco, e um nome fixo não colide com o ``postgres`` que o

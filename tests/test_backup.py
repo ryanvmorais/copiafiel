@@ -59,9 +59,11 @@ NOME_DO_OBJETO = re.compile(
     r"railway/(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z)-[0-9a-f]{6}\.pg17\.dump\.age"
 )
 
-# O que a sessão do snapshot responde: o identificador, a codificação e o locale da origem.
+# O que a sessão do snapshot responde: o identificador, a codificação e o locale da origem e as
+# extensões do schema public (uma que só o superusuário cria e uma confiável).
 SNAPSHOT = "00000003-0000001B-1"
 LOCALE = ("UTF8", "C.UTF-8", "en_US.utf8")
+EXTENSOES = ("pg_stat_statements", "pgcrypto")
 
 # As linhas de cada tabela da origem, no snapshot do dump: 2 tabelas, 35.767 linhas.
 TABELAS = {("public", "clientes"): 1_200, ("vendas", "pedidos"): 34_567}
@@ -85,17 +87,24 @@ def contagem(tabelas: dict[tuple[str, str], int]) -> bytes:
     )
 
 
-def sessao(tabelas: dict[tuple[str, str], int] = TABELAS) -> bytes:
+def sessao(
+    tabelas: dict[tuple[str, str], int] = TABELAS, extensoes: tuple[str, ...] = EXTENSOES
+) -> bytes:
     """
     A saída inteira da sessão do snapshot: a abertura e, depois do dump, a contagem.
 
     Args:
         tabelas (dict[tuple[str, str], int]): a contagem da origem.
+        extensoes (tuple[str, ...]): as extensões do schema public da origem.
 
     Returns:
         bytes: as duas respostas, cada uma terminada pelo marcador.
     """
-    abertura = f"{SNAPSHOT}\n{json.dumps(list(LOCALE))}\n".encode() + MARCADOR + b"\n"
+    abertura = (
+        f"{SNAPSHOT}\n{json.dumps(list(LOCALE))}\n{json.dumps(list(extensoes))}\n".encode()
+        + MARCADOR
+        + b"\n"
+    )
     return abertura + contagem(tabelas) + MARCADOR + b"\n"
 
 
@@ -503,13 +512,19 @@ def test_a_prova_restaura_o_dump_do_snapshot_num_temporario_so_por_socket(
     # seguraria o vacuum da origem.
     assert not sessao_do_snapshot.encerrado
 
-    # O ``pg_restore`` recebeu o dump inteiro, no banco da prova, parando no primeiro erro.
+    # O ``pg_restore`` recebeu o dump inteiro, no banco da prova, parando no primeiro erro, com o
+    # papel sem superusuário e sem os comentários e as publicações, que só o superusuário cria.
     restauracao = _restauracao(cenario)
     assert restauracao.recebido == DUMP
+    assert restauracao.ambiente["PGUSER"] == "restauracao"
     assert restauracao.argumentos[1:] == (
         "--exit-on-error",
         "--no-owner",
         "--no-privileges",
+        "--no-comments",
+        "--no-publications",
+        "--no-subscriptions",
+        "--username=restauracao",
         "--dbname=prova",
     )
 
@@ -522,10 +537,17 @@ def test_a_prova_restaura_o_dump_do_snapshot_num_temporario_so_por_socket(
         "--lc-ctype=en_US.utf8",
     ):
         assert argumento in initdb.argumentos
+    # O superusuário do temporário só cria o papel da prova, o banco, que é dele, e as extensões
+    # da origem, com os scripts da própria imagem, antes de qualquer conteúdo do dump.
     criacao = cenario.executor.de("psql")[2]
-    assert criacao.argumentos[-2:] == (
+    assert criacao.ambiente["PGUSER"] == "copiafiel"
+    assert criacao.argumentos[len(origem.PSQL_DE_UM_VALOR) :] == (
         "--dbname=postgres",
-        "--command=CREATE DATABASE prova TEMPLATE template0",
+        "--command=CREATE ROLE restauracao LOGIN NOSUPERUSER BYPASSRLS",
+        "--command=CREATE DATABASE prova OWNER restauracao TEMPLATE template0",
+        r"--command=\connect prova",
+        '--command=CREATE EXTENSION IF NOT EXISTS "pg_stat_statements" WITH SCHEMA public CASCADE',
+        '--command=CREATE EXTENSION IF NOT EXISTS "pgcrypto" WITH SCHEMA public CASCADE',
     )
     socket = restauracao.ambiente["PGHOST"]
     assert Path(socket).parent == cenario.temporario
@@ -542,11 +564,58 @@ def test_a_prova_restaura_o_dump_do_snapshot_num_temporario_so_por_socket(
     # A contagem do temporário usa a mesma consulta da origem, e o servidor para sem gravar.
     contagem_do_temporario = cenario.executor.de("psql")[3]
     assert contagem_do_temporario.ambiente["PGDATABASE"] == "prova"
-    assert r"\gexec" in contagem_do_temporario.recebido.decode()
+    assert contagem_do_temporario.ambiente["PGUSER"] == "restauracao"
+    assert "--username=restauracao" in contagem_do_temporario.argumentos
+    # O ``search_path`` só com o catálogo: uma função do dump com o mesmo nome não entra na
+    # consulta que gera a contagem.
+    recebido = contagem_do_temporario.recebido.decode()
+    assert recebido.index("SET search_path = pg_catalog, pg_temp;") < recebido.index(r"\gexec")
+    # O servidor sobe sem a conexão padrão no ambiente: um cliente que rode dentro dele não tem
+    # o socket nem o superusuário por padrão.
+    (inicio, _parada) = cenario.executor.de("pg_ctl")
+    assert not {"PGHOST", "PGUSER", "PGDATABASE"} & inicio.ambiente.keys()
+    assert inicio.ambiente["PATH"] == restauracao.ambiente["PATH"]
     parada = cenario.executor.de("pg_ctl")[1]
     assert parada.argumentos[1] == "stop"
     assert "--mode=immediate" in parada.argumentos
     assert list(cenario.temporario.iterdir()) == []
+
+
+def test_sem_extensoes_o_superusuario_so_cria_o_papel_e_o_banco(cenario: Cenario) -> None:
+    cenario.programar(sessao=Programa(saida=sessao(extensoes=())))
+
+    assert main(["backup"]) == 0
+    criacao = cenario.executor.de("psql")[2]
+    assert criacao.argumentos[len(origem.PSQL_DE_UM_VALOR) :] == (
+        "--dbname=postgres",
+        "--command=CREATE ROLE restauracao LOGIN NOSUPERUSER BYPASSRLS",
+        "--command=CREATE DATABASE prova OWNER restauracao TEMPLATE template0",
+    )
+
+
+def test_o_nome_da_extensao_vai_entre_aspas(cenario: Cenario) -> None:
+    # Sem as aspas, o hífen do nome seria lido como operador.
+    cenario.programar(sessao=Programa(saida=sessao(extensoes=("uuid-ossp",))))
+
+    assert main(["backup"]) == 0
+    criacao = cenario.executor.de("psql")[2]
+    assert criacao.argumentos[-1] == (
+        '--command=CREATE EXTENSION IF NOT EXISTS "uuid-ossp" WITH SCHEMA public CASCADE'
+    )
+
+
+@pytest.mark.parametrize(
+    "extensoes", ["[1]", '"pgcrypto"', "{}", '["uuid-ossp", "a\\u0000b"]', '["uma extensao"]']
+)
+def test_as_extensoes_fora_do_esperado_falham_na_origem(
+    cenario: Cenario, capsys: pytest.CaptureFixture[str], extensoes: str
+) -> None:
+    abertura = f"{SNAPSHOT}\n{json.dumps(list(LOCALE))}\n{extensoes}\n".encode()
+    cenario.programar(sessao=Programa(saida=abertura + MARCADOR + b"\n"))
+
+    assert main(["backup"]) == 1
+    assert "[origem] a sessão do snapshot respondeu fora do esperado\n" in capsys.readouterr().err
+    assert cenario.executor.de("initdb") == []
 
 
 @dataclass(frozen=True)
@@ -1053,5 +1122,9 @@ def test_cada_segredo_vai_so_para_o_ambiente_de_quem_o_usa(
     ]
     assert len(temporarios) == 6
     for processo in temporarios:
-        assert Path(processo.ambiente["PGHOST"]).parent == cenario.temporario
         assert "PGPASSWORD" not in processo.ambiente
+        if processo.argumentos[:2] == ("pg_ctl", "start"):
+            # O servidor sobe sem a conexão padrão, que só os clientes usam.
+            assert "PGHOST" not in processo.ambiente
+        else:
+            assert Path(processo.ambiente["PGHOST"]).parent == cenario.temporario
