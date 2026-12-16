@@ -39,7 +39,7 @@ O pacote `copiafiel/`, os Dockerfiles e o `docker/instalar.sh` não mudam (RNF-0
 | `copiafiel-pgNN.tar` | O arquivo OCI da imagem: `index.json` com um único manifesto, `linux/amd64` |
 | `sbom-pgNN.spdx.json` | O SBOM do Trivy, em SPDX 2.3 |
 
-**Tags, para a versão `X.Y.Z` e a major `NN`:** `X.Y.Z-pgNN`, que nunca muda de conteúdo, e `pgNN`, que acompanha a última publicação. No ensaio, a versão é a do `pyproject.toml` (hoje `1.0.0.dev0`, o que dá `1.0.0.dev0-pgNN`); na publicação, só `X.Y.Z` com três números passa pela conferência.
+**Tags, para a versão `X.Y.Z` e a major `NN`:** `X.Y.Z-pgNN`, que nunca muda de conteúdo, e `pgNN`, que acompanha a última publicação. No ensaio, a versão é a do `pyproject.toml` (a `1.0.1`, por exemplo, dá `1.0.1-pgNN`); na publicação, só `X.Y.Z` com três números passa pela conferência.
 
 **Rótulos** (`org.opencontainers.image.*`, RF-07):
 
