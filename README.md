@@ -24,7 +24,7 @@ O backup que o provedor do banco faz fica na mesma conta do banco, e quase ningu
 
 Ele é feito para quem mantém um projeto com PostgreSQL, no Railway ou em qualquer lugar que rode um contêiner agendado, e quer uma cópia diária fora do provedor, que só quem tem a chave lê e que já provou que volta.
 
-> **Status:** em construção. As imagens são construídas e testadas no CI, mas ainda não são publicadas: você constrói a da sua major a partir deste repositório. O primeiro lançamento será a `1.0.0`.
+> **Status:** as imagens são construídas e testadas no CI, mas ainda não são publicadas: você constrói a da sua major a partir deste repositório. O primeiro lançamento será a `1.0.0`.
 
 ## O que ele faz
 
@@ -178,6 +178,20 @@ age --decrypt --identity "$AGE_IDENTITY" backup.dump.age |
 ```
 
 O arquivo baixado continua cifrado, e o dump decifrado passa do `age` ao `pg_restore` por pipe, sem tocar o disco. O CI roda este mesmo bloco, lido deste README, a cada mudança: o teste de ponta a ponta restaura o backup que a imagem acabou de fazer e compara as contagens de linhas e os textos com os da origem.
+
+## O Cópia Fiel e outras ferramentas
+
+| | Cópia Fiel | [Template do Railway](https://github.com/railwayapp-templates/postgres-s3-backups) | [postgres-backup-s3](https://github.com/eeshugerman/postgres-backup-s3) | [railway-postgres-backups](https://github.com/Kjudeh/railway-postgres-backups) |
+| --- | --- | --- | --- | --- |
+| Prova de restauração | Restaura cada dump num Postgres temporário, no próprio contêiner, parando no primeiro erro, e compara as linhas de cada tabela com as da origem | Não restaura; confere só que o arquivo compactado não está vazio | Não restaura; traz um script para restaurar à mão | Um serviço à parte restaura o backup mais recente uma vez por dia, por padrão, sem parar nos erros de SQL, e confere o número de tabelas, sem comparar com a origem |
+| Cifra | Sempre, com a chave pública do age; a privada não vai ao servidor | Não tem | Opcional, com GPG e senha: a mesma senha cifra e decifra | Opcional, com openssl e senha; a verificação não confere os arquivos cifrados |
+| Backups antigos | Nunca lê, lista nem apaga o bucket: a credencial só grava | Não apaga: a credencial só envia | Apaga os mais velhos que `BACKUP_KEEP_DAYS`, se definida: a credencial lista e apaga | Apaga os mais velhos que 7 dias, por padrão: a credencial lista e apaga |
+| Major do Postgres | Uma imagem por major (16 a 19); confere a do servidor e recusa a diferente | Cliente do 16 por padrão, trocável na construção; não confere o servidor | Uma imagem por major (12 a 16); não confere o servidor | Cliente do 18 fixo; não confere o servidor |
+| Status | Ativo | Arquivado | Arquivado | Ativo |
+
+_Comparação conferida no README e no código de cada projeto em dezembro de 2026._
+
+Use o railway-postgres-backups se quiser a retenção e o aviso por webhook embutidos, com a verificação num serviço separado. Para um Postgres anterior ao 16, o postgres-backup-s3 tem imagens do 12 ao 15, mas está arquivado. O que o Cópia Fiel não faz está em [Escopo e limitações](#escopo-e-limitações).
 
 ## Escopo e limitações
 
