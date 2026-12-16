@@ -16,8 +16,8 @@ set -euo pipefail
 
 readonly AGE_VERSAO="v1.4.0"
 readonly AGE_SHA256="63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd"
-readonly RCLONE_VERSAO="v1.76.0"
-readonly RCLONE_SHA256="b00f00b3266c3764413afe599d3ec316f6f43b3e0ea8a0bc1d186d2133e46df7"
+readonly RCLONE_VERSAO="v1.76.1"
+readonly RCLONE_SHA256="76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31"
 
 # Onde os executáveis ficam: já está no PATH da imagem.
 readonly DESTINO="/usr/local/bin"
