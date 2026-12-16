@@ -24,7 +24,7 @@ The backup your database provider takes lives in the same account as the databas
 
 It is made for whoever maintains a project with PostgreSQL, on Railway or anywhere that runs a scheduled container, and wants a daily copy outside the provider, readable only by whoever holds the key and already proven to come back.
 
-> **Status:** under construction. The images are built and tested in CI, but not published yet: you build the one for your major from this repository. The first release will be `1.0.0`.
+> **Status:** the images are built and tested in CI, but not published yet: you build the one for your major from this repository. The first release will be `1.0.0`.
 
 ## What it does
 
@@ -178,6 +178,20 @@ age --decrypt --identity "$AGE_IDENTITY" backup.dump.age |
 ```
 
 The downloaded file stays encrypted, and the decrypted dump goes from `age` to `pg_restore` through a pipe, without touching the disk. CI runs this same block, read from the Portuguese README, on every change: the end-to-end test restores the backup the image has just made and compares the row counts and the text with the source's.
+
+## Cópia Fiel and other tools
+
+| | Cópia Fiel | [Railway template](https://github.com/railwayapp-templates/postgres-s3-backups) | [postgres-backup-s3](https://github.com/eeshugerman/postgres-backup-s3) | [railway-postgres-backups](https://github.com/Kjudeh/railway-postgres-backups) |
+| --- | --- | --- | --- | --- |
+| Restore proof | Restores every dump into a temporary Postgres, inside the container itself, stopping at the first error, and compares the rows of each table with the source's | Does not restore; only checks that the compressed file is not empty | Does not restore; ships a script to restore by hand | A separate service restores the latest backup once a day, by default, without stopping on SQL errors, and checks the number of tables, without comparing with the source |
+| Encryption | Always, with the age public key; the private key never goes to the server | None | Optional, with GPG and a passphrase: the same passphrase encrypts and decrypts | Optional, with openssl and a passphrase; the verification does not check the encrypted files |
+| Old backups | Never reads, lists or deletes the bucket: the credential only writes | Does not delete: the credential only uploads | Deletes the ones older than `BACKUP_KEEP_DAYS`, if set: the credential lists and deletes | Deletes the ones older than 7 days, by default: the credential lists and deletes |
+| Postgres major | One image per major (16 to 19); checks the server's and refuses a different one | Client 16 by default, changeable at build time; does not check the server | One image per major (12 to 16); does not check the server | Client 18, fixed; does not check the server |
+| Status | Active | Archived | Archived | Active |
+
+_Comparison checked against each project's README and code in December 2026._
+
+Use railway-postgres-backups if you want built-in retention and webhook alerts, with the verification in a separate service. For a Postgres older than 16, postgres-backup-s3 has images for 12 to 15, but it is archived. What Cópia Fiel does not do is in [Scope and limitations](#scope-and-limitations).
 
 ## Scope and limitations
 
