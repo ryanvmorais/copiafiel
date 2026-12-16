@@ -72,13 +72,13 @@ Pair the lock with a lifecycle rule that deletes objects after the period: the l
 
 2. **Create the bucket, the lock and the credential** at your provider, following the [table above](#security-minimum-credential-and-bucket-lock).
 
-3. **Pull the image for your database's major.** The major is the first number of `SHOW server_version;` (16, 17, 18 or 19). The `pg17` tag points to the newest Cópia Fiel release for 17, even when it is a new major; `1.0.0-pg17` pins this release and never changes content, so you choose when to upgrade:
+3. **Pull the image for your database's major.** The major is the first number of `SHOW server_version;` (16, 17, 18 or 19). The `pg17` tag points to the newest Cópia Fiel release for 17, even when it is a new major; `1.0.1-pg17` pins this release and never changes content, so you choose when to upgrade:
 
    ```bash
    docker pull ghcr.io/ryanvmorais/copiafiel:pg17
    ```
 
-   Each image carries a provenance attestation, which ties the digest to the workflow and the commit of this repository that built it, and an SBOM. To check the provenance with the [GitHub CLI](https://cli.github.com/), already signed in (`gh auth login`):
+   Since `1.0.1`, each image carries a provenance attestation, which ties the digest to the workflow and the commit of this repository that built it, and an SBOM. To check the provenance with the [GitHub CLI](https://cli.github.com/), already signed in (`gh auth login`):
 
    ```bash
    gh attestation verify oci://ghcr.io/ryanvmorais/copiafiel:pg17 --repo ryanvmorais/copiafiel

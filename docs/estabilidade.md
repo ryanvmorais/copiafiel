@@ -1,6 +1,6 @@
 # Estabilidade e versões
 
-Desde a `1.0.0`, o Cópia Fiel segue o [Versionamento Semântico](https://semver.org/lang/pt-BR/). Cada versão tem tag e Release no GitHub e quatro imagens no GHCR, uma por major do PostgreSQL, e o [CHANGELOG](../CHANGELOG.md) traz o que mudou. Este arquivo diz em que um agendador, um script ou quem recupera um backup pode confiar de uma versão para a outra, e o que pode mudar sem aviso.
+Desde a `1.0.0`, o Cópia Fiel segue o [Versionamento Semântico](https://semver.org/lang/pt-BR/). Cada versão tem tag no GitHub e quatro imagens no GHCR, uma por major do PostgreSQL, e o [CHANGELOG](../CHANGELOG.md) traz o que mudou; desde a `1.0.1`, cada uma tem também um Release no GitHub e as atestações das imagens. Este arquivo diz em que um agendador, um script ou quem recupera um backup pode confiar de uma versão para a outra, e o que pode mudar sem aviso.
 
 ## O contrato
 
