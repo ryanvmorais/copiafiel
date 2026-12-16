@@ -44,6 +44,7 @@ Num pull request que toca o `imagem.yml`, o `publicacao.yml` ou o `scripts/publi
 - toda decisão (que tag publica, que rótulos, se uma tag já existe com outro digest) fica no `scripts/publicacao.py`, testada sem rede por `tests/test_publicacao.py`; o YAML só encadeia os passos;
 - nenhum workflow copia imagem fora do script (`skopeo copy`, `docker push`, `crane`, `oras`), e o script copia sempre com o digest preservado, para que o registro receba a imagem testada;
 - as permissões de escrita (`packages`, `id-token` e `attestations: write`) ficam só no job `publicar`, e nenhum workflow usa segredo cadastrado;
+- o login no GHCR grava a credencial no `~/.docker/config.json` (`--authfile`), o único arquivo que o `actions/attest` lê, e um passo a confere antes de enviar qualquer imagem;
 - o login no GHCR e as atestações só rodam numa tag de versão; o `tests/test_workflows.py` confere o gatilho, as permissões e a ordem dos passos do `publicacao.yml`, e é ele que o pull request precisa manter verde.
 
 ## Relatando problemas de segurança

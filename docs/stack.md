@@ -18,7 +18,7 @@ A publicação parte de uma tag `vX.Y.Z` e manda ao GitHub Container Registry (G
 ```text
 tag vX.Y.Z -> conferir  (a tag, as versões do código e o commit na main)
            -> imagem    (por major: buildx -> arquivo OCI -> ponta a ponta -> Trivy e SBOM)
-           -> publicar  (skopeo envia X.Y.Z-pgNN -> actions/attest atesta -> skopeo move pgNN)
+           -> publicar  (login e conferência da credencial -> skopeo envia X.Y.Z-pgNN -> actions/attest atesta -> skopeo move pgNN)
 ```
 
 ## Linguagem e packaging
@@ -145,7 +145,7 @@ tag vX.Y.Z -> conferir  (a tag, as versões do código e o commit na main)
 
 **Por que este:** vem instalado no runner, e o `skopeo copy --preserve-digests` falha em vez de enviar um digest diferente do arquivo OCI testado. O `scripts/publicacao.py` faz por ele as leituras (`inspect`), os envios e o movimento das tags `pgNN`. O `crane` e o `oras` teriam de ser baixados e fixados por hash, e o `docker push` reconstrói o manifesto (ADR-3 da spec 003).
 
-**Estudar:** `skopeo inspect`, `skopeo copy --preserve-digests`, os transportes `oci-archive:` e `docker://`, `--tls-verify` e `--dest-tls-verify`, `skopeo login --password-stdin`.
+**Estudar:** `skopeo inspect`, `skopeo copy --preserve-digests`, os transportes `oci-archive:` e `docker://`, `--tls-verify` e `--dest-tls-verify`, `skopeo login --password-stdin` e `skopeo login --authfile`.
 
 **Docs:** <https://github.com/podman-container-tools/skopeo>
 
@@ -153,7 +153,7 @@ tag vX.Y.Z -> conferir  (a tag, as versões do código e o commit na main)
 
 **O que é:** a Action do GitHub que atesta um artefato: assina, com o Sigstore e a identidade do workflow, a proveniência (de que repositório, workflow e commit a imagem veio) e o SBOM, e grava as atestações no registro e no repositório.
 
-**Por que esta:** quem usa a imagem confere a origem com o `gh attestation verify`, sem chave para guardar; o `cosign` com chave pediria um segredo, e as Actions `attest-build-provenance` e `attest-sbom` são invólucros desta (ADR-4 da spec 003). O SBOM atestado é o que o Trivy gera do mesmo arquivo OCI (ADR-5 da spec 003).
+**Por que esta:** quem usa a imagem confere a origem com o `gh attestation verify`, sem chave para guardar; o `cosign` com chave pediria um segredo, e as Actions `attest-build-provenance` e `attest-sbom` são invólucros desta (ADR-4 da spec 003). O SBOM atestado é o que o Trivy gera do mesmo arquivo OCI (ADR-5 da spec 003). Com `push-to-registry`, a Action só lê a credencial de `~/.docker/config.json`, por isso o login do `skopeo` grava nesse arquivo.
 
 **Estudar:** SLSA e proveniência de build, o Sigstore (Fulcio e Rekor), `gh attestation verify --repo` e `--predicate-type`, permissões `id-token: write` e `attestations: write`.
 
