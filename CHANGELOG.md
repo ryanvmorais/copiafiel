@@ -6,6 +6,10 @@ Os marcos `v0.N` são as etapas em que o projeto foi construído, cada uma desen
 
 ## [Unreleased]
 
+### Corrigido
+
+- **A publicação grava as atestações no GHCR.** Na `1.0.0`, as quatro imagens chegaram ao registro, mas a atestação de proveniência e o SBOM não foram gravados, e as tags `pgNN` não foram criadas. A publicação agora confere a credencial das atestações antes de enviar qualquer imagem.
+
 ## [1.0.0] - 2026-12-16
 
 O primeiro lançamento, com as imagens das majors 16 a 19 do PostgreSQL no GHCR.

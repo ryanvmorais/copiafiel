@@ -28,6 +28,9 @@ from pathlib import Path
 # A pasta dos workflows, a partir da raiz do repositório (um nível acima da pasta de testes).
 _WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
 
+# O arquivo de credenciais do Docker, o único que o actions/attest lê para gravar no registro.
+_ARQUIVO_DO_DOCKER = '--authfile "$HOME/.docker/config.json"'
+
 # Os workflows que rodam em pull request e também na `main`, onde nenhum run pode ser cancelado.
 # Um outro com os mesmos gatilhos entra na conferência sozinho.
 _EM_PR_E_NA_MAIN = {"ci.yml", "codeql.yml"}
@@ -482,9 +485,34 @@ def test_a_publicacao_envia_ao_ghcr_pelo_script_e_com_o_token_do_run() -> None:
     assert '--saida "$GITHUB_OUTPUT"' in chamadas[1][1]
     # O login usa o token do próprio run, pela entrada padrão.
     assert _comandos(publicacao, "skopeo login") == [
-        'skopeo login ghcr.io --username "$USUARIO" --password-stdin <<< "$TOKEN"'
+        f'skopeo login ghcr.io {_ARQUIVO_DO_DOCKER} --username "$USUARIO" '
+        '--password-stdin <<< "$TOKEN"'
     ]
     assert "TOKEN: ${{ github.token }}" in publicar
+
+
+def test_a_credencial_fica_no_arquivo_que_o_attest_le_antes_do_envio() -> None:
+    # O actions/attest, com push-to-registry, só lê a credencial do ~/.docker/config.json; sem
+    # ela ali, a 1.0.0 chegou ao registro com as imagens e sem as atestações.
+    publicacao = _WORKFLOWS / "publicacao.yml"
+    passos = _passos(_job(publicacao, "publicar"))
+
+    def indice(trecho: str) -> list[int]:
+        return [i for i, passo in enumerate(passos) if any(trecho in x for x in passo)]
+
+    login = indice("skopeo login ")
+    conferencia = indice("""jq -e '.auths["ghcr.io"].auth' "$HOME/.docker/config.json\"""")
+    envio = indice("scripts/publicacao.py enviar")
+    atestacoes = indice("uses: actions/attest@")
+    # Controle positivo: cada passo foi achado uma vez, e as atestações existem.
+    assert len(login) == len(conferencia) == len(envio) == 1
+    assert atestacoes
+    assert login[0] < conferencia[0] < envio[0] < min(atestacoes)
+    # O login grava e o logout apaga no mesmo arquivo; nenhum fica no padrão do skopeo.
+    for comando in ("skopeo login", "skopeo logout"):
+        chamadas = _comandos(publicacao, comando)
+        assert len(chamadas) == 1, comando
+        assert _ARQUIVO_DO_DOCKER in chamadas[0], comando
 
 
 def test_nenhum_workflow_usa_segredo_cadastrado() -> None:
