@@ -1,4 +1,4 @@
-# <img align="absmiddle" alt="Logotipo do Cópia Fiel: um molde e a peça que encaixa nele" src="docs/images/copiafiel-postgres-backup-logo.svg" width="30"> Cópia Fiel
+# <img align="absmiddle" alt="Logotipo do Cópia Fiel: um molde e a peça que encaixa nele" src="docs/images/copiafiel-postgres-backup-logo.svg" width="40"> Cópia Fiel
 
 **Português (Brasil)** · [English](README.en.md)
 
