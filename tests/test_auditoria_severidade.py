@@ -4,13 +4,16 @@ Testes do filtro de severidade da auditoria (``scripts/auditoria_severidade.py``
 A promessa: só alta, crítica ou desconhecida reprovam; baixa e moderada passam, e o relatório
 ausente ou fora do formato do pip-audit é erro, nunca aprovação.
 Isolamento: o OSV é um dicionário passado no lugar da consulta, e o relatório é um arquivo em
-``tmp_path``. A consulta real só é exercitada com o ``urlopen`` trocado; nada fala com a rede.
+``tmp_path``. A consulta real só é exercitada com o ``urlopen`` trocado, e o teste do código de
+saída roda o script com relatórios que não a pedem; nada fala com a rede.
 """
 
 from __future__ import annotations
 
 import io
 import json
+import subprocess
+import sys
 import urllib.error
 from pathlib import Path
 from typing import Any
@@ -185,6 +188,20 @@ def test_relatorio_fora_do_formato_e_erro(tmp_path: Path, texto: str) -> None:
     caminho.write_text(texto, encoding="utf-8")
 
     assert main([str(caminho)], consultar=_osv({})) == 2
+
+
+def test_o_script_rodado_pelo_workflow_sai_com_o_codigo_da_auditoria(tmp_path: Path) -> None:
+    # O workflow só vê o código do processo: um script que saísse sempre com 0 deixaria passar
+    # qualquer aviso. Sem aviso no relatório, nenhum dos dois casos consulta o OSV.
+    def rodar(relatorio: Path) -> int:
+        return subprocess.run(  # noqa: S603
+            [sys.executable, str(auditoria_severidade.__file__), str(relatorio)],
+            capture_output=True,
+            check=False,
+        ).returncode
+
+    assert rodar(tmp_path / "nao-existe.json") == 2
+    assert rodar(_relatorio(tmp_path)) == 0
 
 
 # ---------------------------------------------------------------------------

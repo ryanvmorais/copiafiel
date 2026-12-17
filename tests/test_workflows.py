@@ -11,7 +11,8 @@ as do ensaio: ele só lê, só roda com as quatro majors verdes, usa um registro
 envia, retoma e move só pelo ``scripts/publicacao.py``. E as da publicação: só uma tag ``v*.*.*``
 a dispara, a tag é conferida antes da construção, a escrita no registro e a atestação existem só
 no job ``publicar``, as oito atestações vêm entre o envio e o movimento das ``pgNN``, e nenhum
-workflow usa segredo cadastrado.
+workflow usa segredo cadastrado. E as de todos: nenhuma falha é tolerada, fora a do pip-audit, que
+o filtro decide, e toda ferramenta do ``uvx`` espera 7 dias.
 Isolamento: os workflows são lidos como texto (sem biblioteca de YAML); nada é executado nem fala
 com a rede.
 """
@@ -131,6 +132,20 @@ def _comandos(workflow: Path, comando: str) -> list[str]:
     texto = re.sub(r" \\\n\s+", " ", workflow.read_text(encoding="utf-8"))
     linhas = (linha.strip().removeprefix("run: ") for linha in texto.splitlines())
     return [linha for linha in linhas if linha.startswith(comando)]
+
+
+def _linhas_juntas(workflow: Path) -> list[str]:
+    """
+    Lê as linhas de um workflow, sem comentários, com os comandos quebrados numa linha só.
+
+    Args:
+        workflow (Path): O arquivo.
+
+    Returns:
+        list[str]: As linhas, sem o recuo.
+    """
+    texto = re.sub(r" \\\n\s+", " ", "\n".join(_linhas(workflow)))
+    return [linha.strip() for linha in texto.splitlines()]
 
 
 def _job(workflow: Path, job: str) -> list[str]:
@@ -296,6 +311,108 @@ def test_o_trivy_varre_e_gera_o_sbom_do_arquivo_oci() -> None:
     sbom = [passo for passo in passos if "format: spdx-json" in passo]
     assert len(sbom) == 1
     assert "output: sbom-pg${{ matrix.major }}.spdx.json" in sbom[0]
+
+
+def test_o_trivy_reprova_a_falha_alta_ou_critica_com_correcao() -> None:
+    passos = _passos(_job(_WORKFLOWS / "imagem.yml", "imagem"))
+    (varredura,) = [p for p in passos if "name: Varre o arquivo OCI (Trivy)" in p]
+
+    # O passo inteiro, fora o nome e a Action, que o Dependabot sobe.
+    assert varredura[1].startswith("uses: aquasecurity/trivy-action@")
+    assert varredura[2:] == [
+        "with:",
+        "input: oci-pg${{ matrix.major }}",
+        "severity: CRITICAL,HIGH",
+        "ignore-unfixed: true",
+        'exit-code: "1"',
+        "trivyignores: .trivyignore.yaml",
+    ]
+
+
+def test_o_ponta_a_ponta_roda_e_nao_e_pulado() -> None:
+    passos = _passos(_job(_WORKFLOWS / "imagem.yml", "imagem"))
+
+    # Sem a variável, o pytest pula os testes e sai com 0: a imagem passaria sem ser testada.
+    assert [p for p in passos if any("tests/ponta_a_ponta" in x for x in p)] == [
+        [
+            "name: Teste de ponta a ponta",
+            "env:",
+            'COPIAFIEL_PONTA_A_PONTA: "1"',
+            "COPIAFIEL_MAJOR: ${{ matrix.major }}",
+            "run: uv run pytest tests/ponta_a_ponta",
+        ]
+    ]
+
+
+def test_a_imagem_testada_tem_o_digest_do_arquivo_que_sera_publicado() -> None:
+    passos = _passos(_job(_WORKFLOWS / "imagem.yml", "imagem"))
+    nomes = [p[0] for p in passos]
+    posicao = nomes.index("name: Carrega a imagem e confere o digest")
+
+    assert passos[posicao][1:] == [
+        "env:",
+        "MAJOR: ${{ matrix.major }}",
+        "run: |",
+        "digest=$(uv run --no-project scripts/publicacao.py digest \\",
+        '--arquivo "copiafiel-pg${MAJOR}.tar")',
+        'docker load --input "copiafiel-pg${MAJOR}.tar"',
+        "carregada=$(docker image inspect --format '{{.Id}}' \"copiafiel:pg${MAJOR}\")",
+        'echo "Arquivo: ${digest}"',
+        'echo "Carregada: ${carregada}"',
+        'if [ "$carregada" != "$digest" ]; then',
+        'echo "::error::A imagem carregada no Docker não tem o digest do arquivo OCI."',
+        "exit 1",
+        "fi",
+    ]
+    # A conferência vem antes do teste: ele roda sobre a imagem já conferida.
+    assert posicao < nomes.index("name: Teste de ponta a ponta")
+
+
+def test_nenhuma_falha_e_tolerada_fora_a_do_pip_audit() -> None:
+    # O `||` de uma expressão do Actions escolhe um valor; só o do shell esconde uma falha.
+    toleradas = [
+        (arquivo.name, linha)
+        for arquivo in sorted(_WORKFLOWS.glob("*.yml"))
+        for linha in _linhas_juntas(arquivo)
+        if re.search(r"\|\||\bcontinue-on-error\b|\bset \+e", re.sub(r"\$\{\{.*?\}\}", "", linha))
+    ]
+
+    # O pip-audit sai com erro em qualquer aviso, e o filtro de severidade decide. A igualdade
+    # é também o controle positivo: as duas chamadas dele foram achadas.
+    auditoria = (
+        'uvx --exclude-newer "7 days" pip-audit --requirement requirements-audit.txt '
+        "--no-deps --disable-pip --format json --output auditoria.json || true"
+    )
+    assert toleradas == [("ci.yml", auditoria), ("pip-audit.yml", auditoria)]
+
+
+def test_so_a_saida_do_registro_roda_depois_de_uma_falha() -> None:
+    # Um `if: always()` no job que publica o faria rodar com a construção ou o teste vermelho.
+    condicoes = [
+        (arquivo.name, linha)
+        for arquivo in sorted(_WORKFLOWS.glob("*.yml"))
+        for linha in _linhas_juntas(arquivo)
+        if re.search(r"\b(always|failure|cancelled)\(", linha)
+    ]
+    assert condicoes == [("publicacao.yml", "if: always()")]
+
+    publicar = _passos(_job(_WORKFLOWS / "publicacao.yml", "publicar"))
+    (passo,) = [p for p in publicar if "if: always()" in p]
+    assert passo[0] == "name: Sai do GHCR"
+
+
+def test_toda_ferramenta_do_uvx_espera_7_dias() -> None:
+    chamadas = [
+        achado
+        for arquivo in sorted(_WORKFLOWS.glob("*.yml"))
+        for linha in _linhas_juntas(arquivo)
+        for achado in re.findall(r"\buvx (.*)", linha)
+    ]
+
+    # Controle positivo: as três chamadas foram achadas, duas do pip-audit e uma do zizmor.
+    espera = re.compile(r'--exclude-newer "7 days" ([\w-]+) .*')
+    achadas = [espera.fullmatch(chamada) for chamada in chamadas]
+    assert [achada and achada[1] for achada in achadas] == ["pip-audit", "zizmor", "pip-audit"]
 
 
 def test_o_ensaio_so_le_e_so_roda_depois_das_quatro_majors() -> None:

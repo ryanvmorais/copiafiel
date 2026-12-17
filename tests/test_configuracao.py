@@ -55,6 +55,7 @@ def _ambiente(**trocas: str) -> dict[str, str]:
         "PATH": "/usr/bin",
         "HOME": "/var/lib/postgresql",
         "LANG": "en_US.utf8",
+        "TMPDIR": "/execucao/tmp",
         "AWS_SECRET_ACCESS_KEY": "do-ambiente-do-programa",
         "PGPASSWORD": "do-ambiente-do-programa",
     }
@@ -311,7 +312,12 @@ def test_cada_processo_recebe_so_os_seus_segredos(
 
 
 def test_o_ambiente_de_cada_processo_e_exato() -> None:
-    base = {"PATH": "/usr/bin", "HOME": "/var/lib/postgresql", "LANG": "en_US.utf8"}
+    base = {
+        "PATH": "/usr/bin",
+        "HOME": "/var/lib/postgresql",
+        "LANG": "en_US.utf8",
+        "TMPDIR": "/execucao/tmp",
+    }
 
     ambientes = _ambientes(ler(_ambiente(S3_REGION="weur")))
 
@@ -341,6 +347,35 @@ def test_o_ambiente_de_cada_processo_e_exato() -> None:
             "RCLONE_CONFIG_DESTINO_ENDPOINT": "https://conta.r2.cloudflarestorage.com",
             "RCLONE_CONFIG_DESTINO_REGION": "weur",
         },
+    }
+
+
+def test_cada_parametro_da_url_vai_para_a_variavel_dele_na_libpq() -> None:
+    # Escrita aqui, e não importada: um ``sslrootcert`` ou um ``channel_binding`` na variável
+    # errada seria ignorado pela libpq, e a conexão perderia a proteção sem aviso.
+    variaveis = {
+        "application_name": "PGAPPNAME",
+        "channel_binding": "PGCHANNELBINDING",
+        "connect_timeout": "PGCONNECT_TIMEOUT",
+        "gssencmode": "PGGSSENCMODE",
+        "options": "PGOPTIONS",
+        "require_auth": "PGREQUIREAUTH",
+        "sslcert": "PGSSLCERT",
+        "sslkey": "PGSSLKEY",
+        "sslmode": "PGSSLMODE",
+        "sslnegotiation": "PGSSLNEGOTIATION",
+        "sslrootcert": "PGSSLROOTCERT",
+        "target_session_attrs": "PGTARGETSESSIONATTRS",
+    }
+    consulta = "&".join(f"{nome}=valor-de-{nome}" for nome in variaveis)
+    url = f"postgresql://db.exemplo/railway?{consulta}"
+
+    origem = ler(_ambiente(DATABASE_URL=url)).ambiente_origem()
+
+    assert {nome: valor for nome, valor in origem.items() if nome.startswith("PG")} == {
+        "PGHOST": "db.exemplo",
+        "PGDATABASE": "railway",
+        **{variavel: f"valor-de-{nome}" for nome, variavel in variaveis.items()},
     }
 
 

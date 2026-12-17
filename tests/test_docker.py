@@ -4,7 +4,8 @@ Testes que mantêm as quatro imagens iguais, cada uma presa à própria major.
 Os Dockerfiles de ``docker/pgNN/`` só podem diferir na linha ``FROM`` (ADR-3): o resto mora no
 ``docker/instalar.sh``. Uma mudança feita num só deles, ou um ``FROM`` copiado de outra pasta,
 faria uma imagem rodar o ``pg_dump`` de outra major ou sem o que as outras têm. O Dependabot
-precisa de um bloco por pasta para subir o digest de cada uma.
+precisa de um bloco por pasta para subir o digest de cada uma. O ``age`` e o ``rclone`` vêm da
+internet, e a construção falha se o SHA-256 de um deles não for o escrito no script.
 Isolamento: os arquivos são lidos como texto; nada é construído nem fala com a rede.
 """
 
@@ -82,6 +83,29 @@ def test_cada_dockerfile_parte_da_propria_major_fixada_por_digest(major: int) ->
     achado = _FROM.match(linhas_from[0])
     assert achado is not None, linhas_from[0]
     assert int(achado.group(1)) == major
+
+
+def test_todo_download_da_imagem_tem_o_sha256_conferido() -> None:
+    texto = (_RAIZ / "docker" / "instalar.sh").read_text(encoding="utf-8")
+    codigo = [x for x in texto.splitlines() if not x.lstrip().startswith("#")]
+    junto = re.sub(r" \\\n\s+", " ", "\n".join(codigo))
+
+    # Sem o ``-e``, a conferência que falha não pararia a construção.
+    assert "set -euo pipefail" in codigo
+    # A conferência é o último comando da função, e o código dela é o da função.
+    inicio = codigo.index("baixar_conferido() {")
+    funcao = codigo[inicio : codigo.index("}", inicio)]
+    assert funcao[-1] == '  echo "${esperado}  ${arquivo}" | sha256sum --check --strict'
+    # O único download é o da função, e cada chamada leva o hash da ferramenta dela.
+    assert len(re.findall(r"urlretrieve|\bcurl\b|\bwget\b", junto)) == 1
+    assert "urlretrieve" in "\n".join(funcao)
+    chamadas = re.findall(r"^  baixar_conferido .*$", junto, re.MULTILINE)
+    assert [re.findall(r'"\$\{(\w+_SHA256)\}"$', x) for x in chamadas] == [
+        ["AGE_SHA256"],
+        ["RCLONE_SHA256"],
+    ]
+    hashes = re.findall(r'^readonly (\w+_SHA256)="[0-9a-f]{64}"$', texto, re.MULTILINE)
+    assert hashes == ["AGE_SHA256", "RCLONE_SHA256"]
 
 
 def test_o_dependabot_tem_um_bloco_docker_por_major() -> None:
