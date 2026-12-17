@@ -24,7 +24,7 @@ from pathlib import Path
 import pytest
 from falsos import ExecutorFalso, ProcessoFalso, Programa
 
-from copiafiel import envio, origem
+from copiafiel import __version__, envio, origem
 from copiafiel.__main__ import main
 
 # ---------------------------------------------------------------------------
@@ -413,12 +413,13 @@ def test_o_backup_confere_faz_o_dump_cifra_envia_e_sai_com_0(
     capturado = capsys.readouterr()
     assert capturado.err == ""
     linhas = capturado.out.splitlines()
-    assert linhas[0] == "[origem] servidor 17.6, imagem pg17, banco railway"
-    assert re.fullmatch(r"\[dump\] 2\.304\.005 bytes em \d+ s", linhas[1])
-    assert linhas[2] == "[prova] 2 tabelas, 35.767 linhas, contagens iguais à origem"
-    assert linhas[3] == f"[envio] {objeto}, " + f"{tamanho:,} bytes".replace(",", ".")
-    assert re.fullmatch(r"\[resumo\] backup concluído em \d+ s", linhas[4])
-    assert len(linhas) == 5
+    assert linhas[0] == f"[versão] copiafiel {__version__}"
+    assert linhas[1] == "[origem] servidor 17.6, imagem pg17, banco railway"
+    assert re.fullmatch(r"\[dump\] 2\.304\.005 bytes em \d+ s", linhas[2])
+    assert linhas[3] == "[prova] 2 tabelas, 35.767 linhas, contagens iguais à origem"
+    assert linhas[4] == f"[envio] {objeto}, " + f"{tamanho:,} bytes".replace(",", ".")
+    assert re.fullmatch(r"\[resumo\] backup concluído em \d+ s", linhas[5])
+    assert len(linhas) == 6
 
 
 def test_o_arquivo_cifrado_existe_no_envio_e_nada_sobra_depois(cenario: Cenario) -> None:

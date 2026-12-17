@@ -170,14 +170,15 @@ and leave at least twice that value free, plus 1 GB for the temporary Postgres W
 The proof restores the whole database on every run, and the dump moves at the restore's pace; the count reads each source table once. Schedule it outside peak hours.
 
 ```text
+[versão] copiafiel 1.0.1
 [origem] servidor 17.12, imagem pg17, banco railway
-[dump] 4.936.340 bytes em 2 s
+[dump] 5.462.890 bytes em 3 s
 [prova] 3 tabelas, 1.250.000 linhas, contagens iguais à origem
-[envio] railway/2026-12-15T19-06-35Z-949d1e.pg17.dump.age, 4.939.199 bytes
-[resumo] backup concluído em 3 s
+[envio] railway/2026-12-17T14-55-19Z-47d06e.pg17.dump.age, 5.465.877 bytes
+[resumo] backup concluído em 4 s
 ```
 
-_Real output of the pg17 image against a test database larger than the one in the demo at the top, with 1.25 million rows in three tables (the log is in Portuguese): the dump, the proof, the encryption and the upload in 3 s._
+_Real output of the pg17 image against a test database larger than the one in the demo at the top, with 1.25 million rows in three tables (the log is in Portuguese): the dump, the proof, the encryption and the upload in 4 s._
 
 ### Extensions
 

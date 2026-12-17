@@ -87,7 +87,8 @@ def test_backup_sem_as_variaveis_nomeia_cada_uma_e_falha(
         "S3_ENDPOINT, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY\n"
         "[resumo] o backup falhou na etapa configuração; nada foi enviado ao bucket\n"
     )
-    assert capturado.out == ""
+    # A versão sai antes de a configuração ser lida: a execução que falha nela também a mostra.
+    assert capturado.out == f"[versão] copiafiel {__version__}\n"
 
 
 def test_backup_com_a_url_malformada_falha_sem_mostrar_a_senha(

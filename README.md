@@ -170,14 +170,15 @@ e deixe livre ao menos o dobro desse valor, mais 1 GB para o WAL do Postgres tem
 A prova restaura o banco inteiro a cada execução, e o dump anda no passo da restauração; a contagem lê cada tabela da origem uma vez. Agende fora do horário de pico.
 
 ```text
+[versão] copiafiel 1.0.1
 [origem] servidor 17.12, imagem pg17, banco railway
-[dump] 4.936.340 bytes em 2 s
+[dump] 5.462.890 bytes em 3 s
 [prova] 3 tabelas, 1.250.000 linhas, contagens iguais à origem
-[envio] railway/2026-12-15T19-06-35Z-949d1e.pg17.dump.age, 4.939.199 bytes
-[resumo] backup concluído em 3 s
+[envio] railway/2026-12-17T14-55-19Z-47d06e.pg17.dump.age, 5.465.877 bytes
+[resumo] backup concluído em 4 s
 ```
 
-_Saída real da imagem pg17 contra um banco de teste maior que o da demonstração do topo, com 1,25 milhão de linhas em três tabelas: o dump, a prova, a cifra e o envio em 3 s._
+_Saída real da imagem pg17 contra um banco de teste maior que o da demonstração do topo, com 1,25 milhão de linhas em três tabelas: o dump, a prova, a cifra e o envio em 4 s._
 
 ### Extensões
 

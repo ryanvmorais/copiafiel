@@ -64,15 +64,18 @@ def criar_parser() -> argparse.ArgumentParser:
 
 def executar_backup() -> int:
     """
-    Lê a configuração e roda o backup.
+    Escreve a versão no log, lê a configuração e roda o backup.
 
     Returns:
         int: o código de saída.
     """
+    registro = Registro()
+    # Antes da configuração, para a versão aparecer também na execução que falha ao lê-la: a tag
+    # ``pgNN`` anda, e o log é o que diz que versão rodou.
+    registro.info(backup.ETAPA_VERSAO, f"copiafiel {__version__}")
     try:
         configuracao = ler(os.environ)
     except ErroDeConfiguracao as erro:
-        registro = Registro()
         registro.falha(backup.ETAPA_CONFIGURACAO, str(erro))
         backup.resumir_falha(registro, backup.ETAPA_CONFIGURACAO)
         return _FALHA
