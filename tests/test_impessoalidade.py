@@ -40,8 +40,8 @@ _NOME = re.compile(r"\bRyan\b")
 # ``docs/stack.md`` ou ``/specs/``; o lookahead, uma palavra mais longa (``/specs``).
 _COMANDO_PESSOAL = re.compile(
     r"(?<![\w/.-])/(spec|stack|idioma|qualidade|qualidade-python|estilo-arquivos|fechar-sessao"
-    r"|limpar-branches|enxugar-memoria|nova-interface|novo-projeto|preparar-release"
-    r"|revisar-dependabot|atualizar-[a-z]+|auditoria-[a-z]+)"
+    r"|limpar-branches|nova-interface|novo-projeto|preparar-release|retrospectiva"
+    r"|revisar-dependabot|atualizar-[a-z]+|auditoria-[a-z]+|enxugar-[a-z]+)"
     r"(?![\w-])"
 )
 
@@ -54,8 +54,8 @@ _LINK_DA_MEMORIA = re.compile(
 
 # Caminho da máquina do mantenedor e rastro de sessão: não existem para quem clonou.
 _RASTRO_DA_MAQUINA = re.compile(
-    r"orientacoes-pessoais|~/\.claude|C:[\\/]+Users[\\/]+ryanv|CLAUDE\.md global|regra global"
-    r"|claude\.ai/artifact",
+    r"orientacoes-pessoais|~[\\/]\.claude|C:[\\/]+Users[\\/]+ryanv|/home/ryan"
+    r"|CLAUDE\.md global|regra global|claude\.ai/(?:code/)?artifact",
     re.IGNORECASE,
 )
 
@@ -172,9 +172,11 @@ _TODO_COMANDO = [
     "fechar-sessao",
     "limpar-branches",
     "enxugar-memoria",
+    "enxugar-skill",
     "nova-interface",
     "novo-projeto",
     "preparar-release",
+    "retrospectiva",
     "revisar-dependabot",
     "atualizar-docs",
     "atualizar-dependencias",
@@ -217,11 +219,14 @@ def test_nenhum_arquivo_tem_caminho_da_maquina_nem_rastro_de_sessao() -> None:
     [
         "veja orientacoes-pessoais/projeto/operacao.md",
         "a regra em ~/.claude/regras/testes.md",
+        r"a regra em ~\.claude\regras\testes.md",
         r"C:\Users\ryanv\Documents\projeto",
         "C:/Users/ryanv/Documents/projeto",
+        "/home/ryanv/projeto",
         "como manda o CLAUDE.md global",
         "pela regra global de testes",
         "o mockup em https://claude.ai/artifact/123",
+        "o mockup em https://claude.ai/code/artifact/123",
         # Em outra caixa: o Windows não distingue `C:\Users` de `c:\users`.
         r"c:\users\RyanV\Documents\projeto",
         "veja Orientacoes-Pessoais/projeto",
@@ -232,9 +237,13 @@ def test_o_padrao_da_maquina_pega_cada_forma(trecho: str) -> None:
     assert _RASTRO_DA_MAQUINA.search(trecho), trecho
 
 
-def test_o_padrao_da_maquina_poupa_o_cabecalho_do_claude_md() -> None:
-    """Guarda da guarda: o endereço público do Claude Code não é rastro de sessão."""
-    assert not _RASTRO_DA_MAQUINA.search("Orientação para o Claude Code (claude.ai/code).")
+@pytest.mark.parametrize(
+    "trecho",
+    ["Orientação para o Claude Code (claude.ai/code).", "a pasta /home/app do contêiner"],
+)
+def test_o_padrao_da_maquina_poupa_o_que_nao_e_do_mantenedor(trecho: str) -> None:
+    """Guarda da guarda: o endereço do Claude Code e a pasta de outro usuário não são rastro."""
+    assert not _RASTRO_DA_MAQUINA.search(trecho), trecho
 
 
 # ---------------------------------------------------------------------------
