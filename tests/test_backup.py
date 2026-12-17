@@ -999,6 +999,7 @@ def test_a_major_diferente_falha_antes_do_dump_e_nomeia_a_imagem(
 # Falha de cada processo
 # ---------------------------------------------------------------------------
 
+
 # A saída de erro de uma ferramenta pode repetir um segredo; o log o mascara.
 ERRO_COM_SEGREDO = f"erro: senha {SENHA} recusada; chave {CHAVE_SECRETA}"
 
