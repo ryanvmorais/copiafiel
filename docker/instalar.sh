@@ -62,6 +62,8 @@ baixar_conferido() {
 
 #######################################
 # Instala o age e o age-keygen.
+# Globals:
+#   AGE_VERSAO, AGE_SHA256 e DESTINO.
 # Arguments:
 #   A pasta de trabalho.
 #######################################
@@ -81,6 +83,8 @@ instalar_age() {
 #######################################
 # Instala o rclone.
 # O pacote é um zip, aberto pelo zipfile do python3, sem instalar o unzip.
+# Globals:
+#   RCLONE_VERSAO, RCLONE_SHA256 e DESTINO.
 # Arguments:
 #   A pasta de trabalho.
 #######################################
@@ -104,6 +108,8 @@ instalar_rclone() {
 # Só o entrypoint original o usa, para descer de root a postgres; a imagem do copiafiel troca o
 # entrypoint e já roda como postgres. Fora, o binário não carrega as falhas do Go com que foi
 # compilado.
+# Globals:
+#   DESTINO.
 # Arguments:
 #   Nenhum.
 #######################################

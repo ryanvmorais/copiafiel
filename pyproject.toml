@@ -82,6 +82,8 @@ known-first-party = ["copiafiel", "auditoria_severidade", "publicacao"]
 convention = "google"
 
 [tool.ruff.format]
+# Os blocos de código dos `.md` (README, specs) ficam com o layout escolhido para a leitura.
+exclude = ["*.md"]
 # Formata também os exemplos de código dentro das docstrings.
 docstring-code-format = true
 
