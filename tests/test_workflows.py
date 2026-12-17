@@ -6,13 +6,14 @@ não a mais nova do dia; a revisão de dependências barra a vulnerabilidade em 
 grafo; a auditoria do lock passa pelo filtro que só reprova em severidade alta, crítica ou
 desconhecida; e um run só é cancelado por outro do mesmo pull request, para nenhum commit da
 ``main`` ficar sem conferência. E as da imagem: o ``imagem.yml`` só lê, constrói o arquivo OCI uma
-vez, sem as atestações do ``buildx``, e o Trivy varre e descreve esse arquivo, não outra imagem. E
-as do ensaio: ele só lê, só roda com as quatro majors verdes, usa um registro fixado por digest e
-envia, retoma e move só pelo ``scripts/publicacao.py``. E as da publicação: só uma tag ``v*.*.*``
-a dispara, a tag é conferida antes da construção, a escrita no registro e a atestação existem só
-no job ``publicar``, as oito atestações vêm entre o envio e o movimento das ``pgNN``, e nenhum
-workflow usa segredo cadastrado. E as de todos: nenhuma falha é tolerada, fora a do pip-audit, que
-o filtro decide, e toda ferramenta do ``uvx`` espera 7 dias.
+vez, sem as atestações do ``buildx``, e o Trivy varre e descreve esse arquivo, não outra imagem; e o
+``varredura-semanal.yml`` aplica o mesmo portão às ``pgNN`` publicadas. E as do ensaio: ele só lê,
+só roda com as quatro majors verdes, usa um registro fixado por digest e envia, retoma e move só
+pelo ``scripts/publicacao.py``. E as da publicação: só uma tag ``v*.*.*`` a dispara, a
+tag é conferida antes da construção, a escrita no registro e a atestação existem só no job
+``publicar``, as oito atestações vêm entre o envio e o movimento das ``pgNN``, e nenhum workflow
+usa segredo cadastrado. E as de todos: nenhuma falha é tolerada, fora a do pip-audit, que o filtro
+decide, e toda ferramenta do ``uvx`` espera 7 dias.
 Isolamento: os workflows são lidos como texto (sem biblioteca de YAML); nada é executado nem fala
 com a rede.
 """
@@ -327,6 +328,29 @@ def test_o_trivy_reprova_a_falha_alta_ou_critica_com_correcao() -> None:
         'exit-code: "1"',
         "trivyignores: .trivyignore.yaml",
     ]
+
+
+def test_a_varredura_semanal_aplica_o_mesmo_portao_as_imagens_publicadas() -> None:
+    semanal = _WORKFLOWS / "varredura-semanal.yml"
+    imagem = _WORKFLOWS / "imagem.yml"
+    (construida, _) = _passos_que_usam(imagem, "aquasecurity/trivy-action")
+    (publicada,) = _passos_que_usam(semanal, "aquasecurity/trivy-action")
+
+    assert _gatilhos(semanal) == {"schedule", "workflow_dispatch"}
+    assert _permissoes(semanal) == {"(topo)": {"contents: read"}}
+    # Só o alvo muda, do arquivo OCI para a pgNN do registro: a Action, a severidade e as exceções
+    # são as do imagem.yml, e as majors também.
+    alvo = "input: oci-pg${{ matrix.major }}"
+    assert alvo in construida
+    assert publicada[1:] == [
+        "image-ref: ghcr.io/ryanvmorais/copiafiel:pg${{ matrix.major }}" if x == alvo else x
+        for x in construida[1:]
+    ]
+    majors = [
+        [x for x in _linhas(w) if x.strip().startswith("major: [")] for w in (imagem, semanal)
+    ]
+    assert len(majors[0]) == 1
+    assert majors[0] == majors[1]
 
 
 def test_o_ponta_a_ponta_roda_e_nao_e_pulado() -> None:

@@ -197,7 +197,7 @@ tag vX.Y.Z -> conferir  (a tag, as versões do código e o commit na main)
 
 **O que é:** scanner de vulnerabilidades de imagem de contêiner: lista os pacotes do Debian e os binários Go da imagem e cruza com as bases de CVE.
 
-**Por que este:** roda sobre o arquivo OCI recém-construído, em cada major, e reprova em severidade alta ou crítica com correção disponível. As exceções ficam no `.trivyignore.yaml`, cada uma com motivo e vencimento. Do mesmo arquivo, ele gera o SBOM em SPDX que a publicação atesta; como já está no pipeline e lê os binários Go, dispensa o Syft (ADR-5 da spec 003).
+**Por que este:** roda sobre o arquivo OCI recém-construído, em cada major, e reprova em severidade alta ou crítica com correção disponível. As exceções ficam no `.trivyignore.yaml`, cada uma com motivo e vencimento. Uma vez por semana, o `varredura-semanal.yml` aplica o mesmo portão às imagens publicadas, porque uma vulnerabilidade pode ser divulgada depois da versão. Do mesmo arquivo OCI, ele gera o SBOM em SPDX que a publicação atesta; como já está no pipeline e lê os binários Go, dispensa o Syft (ADR-5 da spec 003).
 
 **Estudar:** `trivy image --input`, `--severity`, `--ignore-unfixed`, `--format spdx-json`, o formato do `.trivyignore.yaml`.
 
