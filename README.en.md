@@ -236,7 +236,7 @@ Cópia Fiel does one thing: the logical dump of a database, proven and encrypted
 - **`linux/amd64` only.** The installed `age` and `rclone` are for that architecture. _Instead:_ on an Apple Silicon Mac, pass `--platform linux/amd64` to `docker pull` and `docker run`, which run the image emulated.
 - **No point-in-time recovery.** It is one dump per run, with no WAL archiving (PITR). _Instead:_ schedule it as often as the loss you accept, or use your database provider's PITR.
 - **No retention or notifications of its own.** _Instead:_ the bucket's lifecycle rule deletes the old ones, and the scheduler shows the run that failed.
-- **The providers are not tested in CI.** The end-to-end test uploads to a local S3 (versitygw), and the credentials and locks in the table follow each provider's official documentation. _Instead:_ run step 5 of the quick start and the [recovery](#recover-a-backup) once against your bucket.
+- **The providers are not tested in CI.** The end-to-end test uploads to a local S3 (versitygw), and the credentials and locks in the table follow each provider's official documentation. _Instead:_ make one backup with the [quick start](#quick-start) and [recover](#recover-a-backup) it once against your bucket.
 
 ## Development
 

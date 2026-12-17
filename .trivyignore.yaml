@@ -1,4 +1,4 @@
-# Exceções do Trivy, lidas pelo passo de varredura do job de ponta a ponta (.github/workflows/ci.yml).
+# Exceções do Trivy, lidas pelo passo de varredura do .github/workflows/imagem.yml.
 # Cada uma vale só para os caminhos listados, traz o motivo e vence em `expired_at`: vencida, a
 # falha volta a reprovar, e a exceção é revista (sai, se a ferramenta já tem versão corrigida).
 
