@@ -13,6 +13,7 @@ Os marcos `v0.N` são as etapas em que o projeto foi construído, cada uma desen
 ### Alterado
 
 - Quando o servidor é de outra major, o log nomeia a imagem certa com o registro, como `ghcr.io/ryanvmorais/copiafiel:pg16`, pronta para o `docker pull`.
+- A primeira linha do log traz a versão do programa, como `[versão] copiafiel X.Y.Z`, também na execução que falha por configuração inválida.
 
 ## [1.0.1] - 2026-12-16
 

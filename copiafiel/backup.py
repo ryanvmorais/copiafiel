@@ -40,6 +40,7 @@ from copiafiel.registro import Registro, numero
 # ---------------------------------------------------------------------------
 
 # As etapas que o log nomeia, além da ``origem``, da ``prova`` e do ``envio`` dos módulos deles.
+ETAPA_VERSAO = "versão"
 ETAPA_CONFIGURACAO = "configuração"
 ETAPA_DUMP = "dump"
 ETAPA_CIFRA = "cifra"
