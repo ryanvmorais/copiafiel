@@ -262,6 +262,27 @@ def test_encerrar_mata_quem_ignora_o_termino_depois_do_prazo() -> None:
     assert processo.codigo == -9
 
 
+def test_encerrar_todos_comeca_pelo_mais_novo_com_o_prazo_que_cabe_no_agendador(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # O ``docker stop`` mata o contêiner depois de 10 s: com um prazo maior, o diretório da
+    # execução ficaria sem apagar. O mais novo sai primeiro: ele lê a saída do anterior.
+    encerrados: list[tuple[str, float]] = []
+
+    def encerrar(processo: ProcessoDoSistema, prazo: float) -> None:
+        encerrados.append((processo.argumentos[0], prazo))
+
+    monkeypatch.setattr(subprocess, "Popen", lambda *_, **__: _PopenTeimoso())
+    monkeypatch.setattr(ProcessoDoSistema, "encerrar", encerrar)
+    executor = ExecutorDoSistema()
+    executor.abrir(["pg_dump"], {})
+    executor.abrir(["age"], {})
+
+    executor.encerrar_todos()
+
+    assert encerrados == [("age", 5.0), ("pg_dump", 5.0)]
+
+
 # ---------------------------------------------------------------------------
 # Pipe fechado
 # ---------------------------------------------------------------------------

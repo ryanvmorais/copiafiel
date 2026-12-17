@@ -511,6 +511,10 @@ def test_a_imagem_faz_o_backup_e_o_roteiro_do_readme_o_recupera(execucao: _Execu
 
     backup = _rodar_backup(execucao, origem, "backups")
     assert backup.returncode == 0, _saida(backup)
+    # A prova contou as tabelas de verdade: uma consulta que não achasse nenhuma daria zero dos
+    # dois lados, contagens iguais e código 0.
+    linhas_do_log = backup.stdout.decode("utf-8").splitlines()
+    assert "[prova] 3 tabelas, 1.540 linhas, contagens iguais à origem" in linhas_do_log
 
     # Um objeto só, com o nome do padrão, cifrado pelo age.
     objetos = _sem_erro(execucao.rclone("lsf", "-R", "--files-only", "teste:backups")).split()

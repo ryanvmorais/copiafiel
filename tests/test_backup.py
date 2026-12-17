@@ -117,11 +117,13 @@ class Visto:
         conteudo (bytes | None): o arquivo enviado pelo ``rclone``, ou ``None`` se não existia.
         permissao (int | None): os bits de permissão do diretório do arquivo enviado.
         configuracao (str | None): o ``postgresql.conf`` do temporário, quando o servidor subiu.
+        arquivos (tuple[str, ...]): tudo o que havia no diretório da execução na hora do envio.
     """
 
     conteudo: bytes | None = None
     permissao: int | None = None
     configuracao: str | None = None
+    arquivos: tuple[str, ...] = ()
 
 
 def _opcao(processo: ProcessoFalso, opcao: str) -> Path:
@@ -231,6 +233,9 @@ def rclone_que_olha(visto: Visto) -> Callable[[ProcessoFalso], None]:
         if origem.exists():
             visto.conteudo = origem.read_bytes()
             visto.permissao = stat.S_IMODE(origem.parent.stat().st_mode)
+            visto.arquivos = tuple(
+                sorted(p.relative_to(origem.parent).as_posix() for p in origem.parent.rglob("*"))
+            )
 
     return olhar
 
@@ -423,6 +428,13 @@ def test_o_arquivo_cifrado_existe_no_envio_e_nada_sobra_depois(cenario: Cenario)
 
     # Controle positivo do "nada sobra": o arquivo cifrado estava lá na hora do envio.
     assert cenario.visto.conteudo == CABECALHO_DO_AGE + DUMP
+    # O dump nunca toca o disco em claro (ADR-6): além do cifrado, só o Postgres temporário.
+    assert cenario.visto.arquivos == (
+        "dados",
+        "dados/postgresql.conf",
+        "dados/postmaster.pid",
+        "dump.age",
+    )
     assert list(cenario.temporario.iterdir()) == []
     assert cenario.executor.vivos == []
 
@@ -581,6 +593,55 @@ def test_a_prova_restaura_o_dump_do_snapshot_num_temporario_so_por_socket(
     assert list(cenario.temporario.iterdir()) == []
 
 
+def test_os_comandos_que_falam_com_os_bancos_sao_exatos(cenario: Cenario) -> None:
+    # Escritos aqui, e não importados: sem o ``ON_ERROR_STOP``, um erro na contagem passaria
+    # com o código 0; sem o ``--no-password``, o cron pararia pedindo a senha.
+    psql = (
+        "psql",
+        "--no-psqlrc",
+        "--no-password",
+        "--set=ON_ERROR_STOP=1",
+        "--no-align",
+        "--tuples-only",
+    )
+    cenario.programar()
+
+    assert main(["backup"]) == 0
+
+    major, sessao_do_snapshot, _criacao, contagem_da_prova = cenario.executor.de("psql")
+    _versao, dump = cenario.executor.de("pg_dump")
+    assert major.argumentos == (*psql, "--command=SHOW server_version_num")
+    assert sessao_do_snapshot.argumentos == (*psql, "--quiet")
+    assert contagem_da_prova.argumentos == (*psql, "--quiet", "--username=restauracao")
+    assert dump.argumentos == (
+        "pg_dump",
+        "--format=custom",
+        "--no-password",
+        f"--snapshot={SNAPSHOT}",
+    )
+    # A transação na origem é só de leitura: o backup nunca escreve no banco de quem o roda.
+    assert sessao_do_snapshot.recebido.startswith(
+        b"SET client_encoding TO 'UTF8';\nBEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY;\n"
+    )
+
+
+def test_a_sessao_do_snapshot_fecha_antes_do_envio(cenario: Cenario) -> None:
+    # Aberta durante o envio, ela seguraria o vacuum da origem pelo tempo do upload.
+    codigos: list[int | None] = []
+
+    def anotar(_processo: ProcessoFalso) -> None:
+        codigos.append(cenario.executor.de("psql")[1].codigo)
+
+    cenario.programar(
+        contagem=Programa(saida=contagem(TABELAS), ao_terminar=anotar),
+        rclone=Programa(ao_terminar=anotar),
+    )
+
+    assert main(["backup"]) == 0
+    # Controle positivo: na contagem da prova, um passo antes, ela ainda estava aberta.
+    assert codigos == [None, 0]
+
+
 def test_sem_extensoes_o_superusuario_so_cria_o_papel_e_o_banco(cenario: Cenario) -> None:
     cenario.programar(sessao=Programa(saida=sessao(extensoes=())))
 
@@ -605,7 +666,19 @@ def test_o_nome_da_extensao_vai_entre_aspas(cenario: Cenario) -> None:
 
 
 @pytest.mark.parametrize(
-    "extensoes", ["[1]", '"pgcrypto"', "{}", '["uuid-ossp", "a\\u0000b"]', '["uma extensao"]']
+    "extensoes",
+    [
+        "[1]",
+        '"pgcrypto"',
+        "{}",
+        '["uuid-ossp", "a\\u0000b"]',
+        '["uma extensao"]',
+        # O nome entra entre aspas num comando do superusuário do temporário: o que fecha as
+        # aspas ou o comando é recusado.
+        '["a\\"b"]',
+        '["a;b"]',
+        '[""]',
+    ],
 )
 def test_as_extensoes_fora_do_esperado_falham_na_origem(
     cenario: Cenario, capsys: pytest.CaptureFixture[str], extensoes: str
@@ -637,12 +710,20 @@ class FalhaDaProva:
 
 
 ERRO_DA_EXTENSAO = 'pg_restore: error: extension "postgis" is not available'
+ERRO_DO_INDICE = 'pg_restore: error: could not create unique index "cliente_pkey"'
 
 FALHAS_DA_PROVA = [
     FalhaDaProva(
         "erro-na-restauracao",
         {"restauracao": Programa(codigo=1, erros=(ERRO_DA_EXTENSAO,), recusa_entrada=True)},
         ("[prova] o pg_restore saiu com o código 1", f"[prova] {ERRO_DA_EXTENSAO}"),
+    ),
+    # Os índices e as chaves vêm depois dos dados: o dump inteiro já foi lido, e as contagens
+    # são iguais; só o código do ``pg_restore`` diz que a restauração falhou.
+    FalhaDaProva(
+        "erro-no-fim-da-restauracao",
+        {"restauracao": Programa(codigo=1, erros=(ERRO_DO_INDICE,))},
+        ("[prova] o pg_restore saiu com o código 1", f"[prova] {ERRO_DO_INDICE}"),
     ),
     FalhaDaProva(
         "restauracao-cortada",
@@ -896,10 +977,11 @@ def test_a_chave_invalida_falha_antes_de_conectar_e_aponta_a_posicao(
     )
 
 
+@pytest.mark.parametrize("major", [16, 18], ids=["mais-antiga", "mais-nova"])
 def test_a_major_diferente_falha_antes_do_dump_e_nomeia_a_imagem(
-    cenario: Cenario, capsys: pytest.CaptureFixture[str]
+    major: int, cenario: Cenario, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    cenario.programar(psql=Programa(saida=b"160004\n"))
+    cenario.programar(psql=Programa(saida=f"{major}0004\n".encode()))
 
     assert main(["backup"]) == 1
 
@@ -907,8 +989,8 @@ def test_a_major_diferente_falha_antes_do_dump_e_nomeia_a_imagem(
     assert [p.argumentos for p in cenario.executor.de("pg_dump")] == [("pg_dump", "--version")]
     assert cenario.executor.de("rclone") == []
     assert capsys.readouterr().err == (
-        "[origem] o servidor é do PostgreSQL 16 e esta imagem é a pg17; use a imagem "
-        "ghcr.io/ryanvmorais/copiafiel:pg16, da major do servidor\n"
+        f"[origem] o servidor é do PostgreSQL {major} e esta imagem é a pg17; use a imagem "
+        f"ghcr.io/ryanvmorais/copiafiel:pg{major}, da major do servidor\n"
         "[resumo] o backup falhou na etapa origem; nada foi enviado ao bucket\n"
     )
 
@@ -1047,6 +1129,24 @@ def test_a_falha_de_cada_processo_sai_com_1_nomeia_a_etapa_e_limpa(
     assert cenario.executor.vivos == []
 
 
+def test_o_age_que_para_e_a_falha_nomeada_mesmo_com_o_pg_dump_falhando_junto(
+    cenario: Cenario, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Sem o ``age`` lendo, o ``pg_dump`` real fica preso na escrita: esperar por ele primeiro
+    # travaria o backup, e o erro dele é só consequência.
+    cenario.programar(
+        cifra=Programa(codigo=1, erros=("age: error: no space",), recusa_entrada=True),
+        dump=Programa(saida=DUMP, codigo=1, erros=("pg_dump: error: broken pipe",)),
+    )
+
+    assert main(["backup"]) == 1
+    assert capsys.readouterr().err == (
+        "[cifra] o age saiu com o código 1\n"
+        "[cifra] age: error: no space\n"
+        "[resumo] o backup falhou na etapa cifra; nada foi enviado ao bucket\n"
+    )
+
+
 def test_a_saida_de_erro_da_ferramenta_entra_no_log_mascarada(
     cenario: Cenario, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1099,7 +1199,8 @@ def test_cada_segredo_vai_so_para_o_ambiente_de_quem_o_usa(
     versao, dump = cenario.executor.de("pg_dump")
     rclone = _rclone(cenario)
     for processo in cenario.executor.abertos:
-        ambiente = processo.ambiente.values()
+        # Todos os valores juntos: o segredo dentro de um valor maior, como a URL, também conta.
+        ambiente = "\n".join(processo.ambiente.values())
         com_senha = processo in (major, sessao_do_snapshot, dump)
         com_chaves = processo is rclone
         assert (SENHA in ambiente) == com_senha, processo.argumentos

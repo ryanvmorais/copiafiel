@@ -37,6 +37,15 @@ def test_cada_forma_do_segredo_e_mascarada(forma: str, capsys: pytest.CaptureFix
     assert capsys.readouterr().err == "[dump] erro: senha *** recusada\n"
 
 
+def test_o_segredo_com_quebra_de_linha_nao_e_cortado_ao_meio(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Uma senha com ``%0A`` na URL: mascarar linha por linha deixaria as duas metades no log.
+    Registro(["pri\nmeira"]).falha("dump", "erro: senha pri\nmeira recusada")
+
+    assert capsys.readouterr().err == "[dump] erro: senha *** recusada\n"
+
+
 def test_o_segredo_que_contem_outro_sai_inteiro() -> None:
     registro = Registro(["abc", "xabcx"])
 
