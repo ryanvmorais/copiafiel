@@ -1,0 +1,57 @@
+# Varredura semanal das imagens publicadas (ghcr.io/ryanvmorais/copiafiel:pg16 a pg19).
+# Existe porque o CI e a publicação só varrem a imagem que constroem: uma vulnerabilidade
+# divulgada depois da última versão passaria despercebida na imagem que o agendador baixa.
+#
+# Aplica às quatro pgNN o mesmo portão do imagem.yml: alta ou crítica com correção disponível,
+# fora as exceções do .trivyignore.yaml. Run vermelho = a imagem no ar não passaria mais no
+# portão; o GitHub avisa por e-mail quem editou o cron por último. A resposta é uma versão patch,
+# que reconstrói as imagens, ou, se a falha não é alcançável, uma exceção com motivo e prazo.
+#
+# O pacote é público: a imagem é baixada sem login, e o job só precisa ler o repositório.
+#
+# Em repositório público, o GitHub desliga um workflow agendado depois de 60 dias sem atividade no
+# repositório; mergear os PRs do Dependabot conta como atividade.
+name: Varredura semanal das imagens
+
+on:
+  schedule:
+    # Segunda, 09:00 em São Paulo (12:00 UTC): junto do pip-audit semanal.
+    - cron: "0 12 * * 1"
+  workflow_dispatch:
+
+# Um run por vez; um disparo manual no meio da semana não empilha com o agendado.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  varredura:
+    name: Trivy (pg${{ matrix.major }} publicada)
+    runs-on: ubuntu-26.04
+    # Baixar e varrer uma imagem leva poucos minutos; o teto evita que um job travado gaste a cota.
+    timeout-minutes: 15
+    strategy:
+      # Uma major que falha não esconde a falha das outras.
+      fail-fast: false
+      matrix:
+        # As mesmas majors do imagem.yml.
+        major: ["16", "17", "18", "19"]
+    steps:
+      # Só pelo .trivyignore.yaml: a imagem vem do registro.
+      - name: Baixa o código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nenhum passo seguinte precisa do token do GitHub; ele não fica no disco.
+          persist-credentials: false
+
+      - name: Varre a imagem publicada (Trivy)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ghcr.io/ryanvmorais/copiafiel:pg${{ matrix.major }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+          trivyignores: .trivyignore.yaml
