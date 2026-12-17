@@ -236,7 +236,7 @@ O Cópia Fiel faz uma coisa: o dump lógico de um banco, provado e cifrado. Para
 - **Só `linux/amd64`.** O `age` e o `rclone` instalados são dessa arquitetura. _No lugar:_ num Mac com Apple Silicon, passe `--platform linux/amd64` ao `docker pull` e ao `docker run`, que rodam a imagem emulada.
 - **Nada de recuperação a um instante qualquer.** É um dump por execução, sem arquivamento de WAL (PITR). _No lugar:_ agende com a frequência da perda que você aceita, ou use o PITR do provedor do banco.
 - **Sem retenção nem notificação próprias.** _No lugar:_ a regra de ciclo de vida do bucket apaga os antigos, e o agendador mostra a execução que falhou.
-- **Os provedores não são testados no CI.** O teste de ponta a ponta envia para um S3 local (versitygw), e as credenciais e as travas da tabela seguem a documentação oficial de cada provedor. _No lugar:_ rode o passo 5 do início rápido e a [recuperação](#recuperar-um-backup) uma vez contra o seu bucket.
+- **Os provedores não são testados no CI.** O teste de ponta a ponta envia para um S3 local (versitygw), e as credenciais e as travas da tabela seguem a documentação oficial de cada provedor. _No lugar:_ faça um backup pelo [início rápido](#início-rápido) e a [recuperação](#recuperar-um-backup) dele uma vez contra o seu bucket.
 
 ## Desenvolvimento
 
