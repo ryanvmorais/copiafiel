@@ -121,7 +121,7 @@ class Resultado:
 
 
 # Roda um processo pela lista de argumentos e devolve o resultado; os testes passam uma falsa.
-Executar = Callable[[Sequence[str]], Resultado]
+type Executar = Callable[[Sequence[str]], Resultado]
 
 
 def executar_processo(argumentos: Sequence[str]) -> Resultado:

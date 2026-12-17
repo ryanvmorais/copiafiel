@@ -46,6 +46,7 @@ def test_subcomando_ou_opcao_desconhecida_mostra_o_uso_e_falha(
 # Subcomando backup
 # ---------------------------------------------------------------------------
 
+
 SENHA = "s3nh4-da-origem"
 
 VARIAVEIS = {

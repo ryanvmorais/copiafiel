@@ -311,6 +311,7 @@ def test_arquivo_sem_o_index_json_ou_que_nao_e_tar_e_recusado(
 # conferir
 # ---------------------------------------------------------------------------
 
+
 # A versão da tag dos testes e a ref que a publica.
 _VERSAO_DA_TAG = "1.0.0"
 _REF = f"refs/tags/v{_VERSAO_DA_TAG}"
@@ -508,6 +509,7 @@ def test_o_git_que_falha_faz_a_conferencia_falhar_com_o_erro_dele(
 # ---------------------------------------------------------------------------
 # enviar e mover
 # ---------------------------------------------------------------------------
+
 
 # O registro dos testes, a versão do pyproject.toml deles e as majors das pastas docker/pgNN.
 _REGISTRO = "localhost:5000/copiafiel"

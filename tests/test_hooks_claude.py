@@ -110,6 +110,7 @@ def pasta_do_projeto() -> Iterator[Path]:
 # Comandos do settings.json
 # ---------------------------------------------------------------------------
 
+
 # O comando que acha o script com a sessão em qualquer pasta; o grupo é o script.
 _COMANDO = re.compile(r'python3 "\$CLAUDE_PROJECT_DIR/(\.claude/hooks/\w+\.py)"')
 
@@ -218,6 +219,7 @@ def test_nao_se_mete_com_o_uv_lock_de_fora_do_projeto(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 # Formatação do arquivo editado
 # ---------------------------------------------------------------------------
+
 
 # Um módulo válido que o ruff reescreve: é o que mostra se o hook agiu.
 _SEM_FORMATAR = b'"""Amostra."""\n\nx=1\n'

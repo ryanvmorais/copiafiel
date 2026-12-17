@@ -4,14 +4,14 @@ O Cópia Fiel é desenvolvido por specs: toda funcionalidade que não é trivial
 
 ## Índice
 
-Cada linha do índice traz o número com o link, o que a spec entrega, o marco `v0.x` dela e o status. Até a `1.0.0`, cada spec entrega um marco `v0.x`, que é rótulo do histórico, sem tag nem imagem publicada. Uma spec entregue depois da `1.0.0` que não muda o pacote nem a imagem não gera versão, e o marco dela é `—`.
+Cada linha do índice traz o número com o link, o escopo da spec, a entrega (o marco `v0.x` dela) e o status. Até a `1.0.0`, cada spec entrega um marco `v0.x`, que é rótulo do histórico, sem tag nem imagem publicada. Uma spec entregue depois da `1.0.0` que não muda o pacote nem a imagem não gera versão, e a entrega dela é `—`.
 
-| Spec                                        | Entrega                                                                                | Marco  | Status       |
-| ------------------------------------------- | -------------------------------------------------------------------------------------- | ------ | ------------ |
-| [001](001-fundacao/requirements.md)         | Fundação: portão local, CI, trilha de segurança, guardas do Claude Code e documentação | `v0.1` | concluído    |
-| [002](002-backup/requirements.md)           | Backup cifrado com a restauração provada a cada execução                               | `v0.2` | concluído    |
-| [003](003-publicacao/requirements.md)       | Publicação das imagens no GHCR, com proveniência e SBOM atestados                      | `v0.3` | concluído    |
-| [004](004-template-railway/requirements.md) | Template do Railway que agenda o backup a partir da imagem publicada                   | —      | concluído    |
+| Spec                                        | Escopo                                                                                 | Entrega | Status       |
+| ------------------------------------------- | -------------------------------------------------------------------------------------- | ------- | ------------ |
+| [001](001-fundacao/requirements.md)         | Fundação: portão local, CI, trilha de segurança, guardas do Claude Code e documentação | `v0.1`  | concluído    |
+| [002](002-backup/requirements.md)           | Backup cifrado com a restauração provada a cada execução                               | `v0.2`  | concluído    |
+| [003](003-publicacao/requirements.md)       | Publicação das imagens no GHCR, com proveniência e SBOM atestados                      | `v0.3`  | concluído    |
+| [004](004-template-railway/requirements.md) | Template do Railway que agenda o backup a partir da imagem publicada                   | —       | concluído    |
 
 ## Convenções
 

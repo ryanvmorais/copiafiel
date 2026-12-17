@@ -287,6 +287,7 @@ def test_encerrar_todos_comeca_pelo_mais_novo_com_o_prazo_que_cabe_no_agendador(
 # Pipe fechado
 # ---------------------------------------------------------------------------
 
+
 # Sai sem ler a entrada, depois de avisar pela saída.
 QUE_NAO_LE = "print('fim', flush=True)\n"
 
