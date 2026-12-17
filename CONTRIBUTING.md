@@ -27,6 +27,8 @@ O projeto usa o [uv](https://docs.astral.sh/uv/). Os comandos para criar o ambie
 
 ## Mudando um workflow
 
+Um workflow novo ou alterado segue estas regras:
+
 - toda Action fixada por **SHA completo**, com a versão num comentário (`# v7.0.1`), numa versão publicada há pelo menos 7 dias;
 - `permissions:` no topo só de leitura, e cada job declara só o que usa;
 - `timeout-minutes:` em todo job e `concurrency:` no workflow;
