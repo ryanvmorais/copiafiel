@@ -32,8 +32,8 @@ vulnerabilities:
     statement: "age v1.4.0 (Go 1.27.0): crypto/tls não alcançável no binário (govulncheck)"
     expired_at: 2027-03-15
 
-  # As cinco do Go 1.27.5 (2026-12-16): no age, o `govulncheck -mode=binary` só as acha no
-  # módulo, sem nenhum símbolo afetado no binário.
+  # As seis do Go 1.27.5 (cinco em 2026-12-16, a do encoding/json em 2026-12-17): no age, o
+  # `govulncheck -mode=binary` só as acha no módulo, sem nenhum símbolo afetado no binário.
   - id: CVE-2026-97044
     paths:
       - "usr/local/bin/age"
@@ -57,6 +57,12 @@ vulnerabilities:
       - "usr/local/bin/age"
       - "usr/local/bin/age-keygen"
     statement: "age v1.4.0 (Go 1.27.0): mime/multipart não alcançável no binário (govulncheck)"
+    expired_at: 2027-03-15
+  - id: CVE-2026-97050
+    paths:
+      - "usr/local/bin/age"
+      - "usr/local/bin/age-keygen"
+    statement: "age v1.4.0 (Go 1.27.0): encoding/json não alcançável no binário (govulncheck)"
     expired_at: 2027-03-15
   - id: CVE-2026-97053
     paths:
