@@ -11,14 +11,15 @@ enviar qualquer uma, nunca muda uma tag já publicada e confere cada envio; o ``
 ``pgNN`` com as quatro tags da versão no registro.
 Isolamento: os arquivos OCI são montados com o ``tarfile`` em ``tmp_path``, e o ``pyproject.toml``
 e o ``copiafiel/__init__.py`` dos casos de erro também; o ``git``, o ``skopeo`` e o registro são
-falsos que registram as chamadas. Só a execução padrão roda um processo, o próprio Python; nada
-fala com a rede.
+falsos que registram as chamadas. Só a execução padrão e o teste do código de saída rodam um
+processo, o próprio Python; nada fala com a rede.
 """
 
 from __future__ import annotations
 
 import io
 import json
+import subprocess
 import sys
 import tarfile
 import tomllib
@@ -898,6 +899,24 @@ def test_a_execucao_padrao_roda_o_processo_e_devolve_o_resultado() -> None:
     resultado = executar_processo([sys.executable, "-c", filho])
 
     assert resultado == Resultado(3, "ç\n", "e")
+
+
+def test_o_script_rodado_pelo_workflow_sai_com_o_codigo_do_passo() -> None:
+    # O workflow só vê o código do processo: um script que saísse sempre com 0 publicaria uma
+    # tag recusada. A recusa vem antes do git, e nenhum dos dois casos fala com a rede.
+    def rodar(*argumentos: str) -> subprocess.CompletedProcess[bytes]:
+        script = str(RAIZ / "scripts" / "publicacao.py")
+        return subprocess.run(  # noqa: S603
+            [sys.executable, script, *argumentos], capture_output=True, check=False
+        )
+
+    recusada = rodar("conferir", "--ref", "refs/heads/main")
+    aceita = rodar("rotulos", "--revisao", _REVISAO, "--major", "17")
+
+    assert (recusada.returncode, recusada.stdout) == (1, b"")
+    assert recusada.stderr.startswith(b"erro: a ref 'refs/heads/main' ")
+    assert (aceita.returncode, aceita.stderr) == (0, b"")
+    assert aceita.stdout.startswith(b"org.opencontainers.image.source=https://")
 
 
 def test_sem_subcomando_a_linha_de_comando_falha() -> None:
